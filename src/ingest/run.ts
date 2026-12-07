@@ -3,17 +3,19 @@
  *
  *   pnpm ingest <job> [--congress N] [--reparse] [--offline]
  *
- * Jobs: members, committees, bills, bill-texts, house-votes, senate-votes, zip-districts, all.
+ * Jobs: members, committees, bills, bill-texts, omnibus, house-votes, senate-votes, zip-districts, all,
+ * and all-bill-texts, which is large and only run by name.
  * `all` runs them in dependency order. The Congress defaults to the one
  * sitting today, so the same command keeps working after a new Congress starts.
  */
 import "dotenv/config";
 import { currentCongress } from "../lib/congress";
 import { db } from "../lib/db";
-import { billTextsJob } from "./jobs/bill-texts";
+import { allBillTextsJob, billTextsJob } from "./jobs/bill-texts";
 import { billsJob } from "./jobs/bills";
 import { committeesJob } from "./jobs/committees";
 import { membersJob } from "./jobs/members";
+import { omnibusJob } from "./jobs/omnibus";
 import type { Job, JobStats } from "./jobs/shared";
 import { houseVotesJob, relinkVotes, senateVotesJob } from "./jobs/votes";
 import { zipDistrictsJob } from "./jobs/zip-districts";
@@ -23,15 +25,17 @@ const JOBS: Record<string, Job> = {
   committees: committeesJob,
   bills: billsJob,
   "bill-texts": billTextsJob,
+  "all-bill-texts": allBillTextsJob,
+  omnibus: omnibusJob,
   "house-votes": houseVotesJob,
   "senate-votes": senateVotesJob,
   "zip-districts": zipDistrictsJob,
 };
-// Bill texts come last: thousands of small files, and nothing else waits on them.
-const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "bill-texts"];
+// Bill texts come near the end: thousands of small files that only the omnibus job waits on.
+const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "bill-texts", "omnibus"];
 
 function usage(): never {
-  console.error(`Usage: pnpm ingest <${[...ORDER, "all"].join("|")}> [--congress N] [--reparse] [--offline]`);
+  console.error(`Usage: pnpm ingest <${[...ORDER, "all", "all-bill-texts"].join("|")}> [--congress N] [--reparse] [--offline]`);
   process.exit(2);
 }
 

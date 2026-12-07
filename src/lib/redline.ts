@@ -9,18 +9,23 @@ import { diffArrays, diffWordsWithSpace } from "diff";
 export interface Line {
   depth: number;
   text: string;
+  /** Set on the line that opens a section ("s"), a title or division ("h"), or an appropriations account ("a"). */
+  kind?: "s" | "h" | "a";
 }
 
-/** Lines as stored in the database: one per row, written as "{depth}\t{text}". */
+/** Lines as stored in the database: one per row, written as "{depth}{kind}\t{text}". */
 export function encodeLines(lines: Line[]): string {
-  return lines.map((l) => `${l.depth}\t${l.text.replace(/[\t\n]/g, " ")}`).join("\n");
+  return lines.map((l) => `${l.depth}${l.kind ?? ""}\t${l.text.replace(/[\t\n]/g, " ")}`).join("\n");
 }
 
 export function decodeLines(body: string): Line[] {
   if (!body) return [];
   return body.split("\n").map((row) => {
     const tab = row.indexOf("\t");
-    return { depth: Number(row.slice(0, tab)) || 0, text: row.slice(tab + 1) };
+    const line: Line = { depth: parseInt(row, 10) || 0, text: row.slice(tab + 1) };
+    const kind = row[tab - 1];
+    if (kind === "s" || kind === "h" || kind === "a") line.kind = kind;
+    return line;
   });
 }
 
@@ -92,6 +97,8 @@ function wordParts(before: string, after: string): Part[] {
 
 type Step = Exclude<Row, { kind: "gap" }>;
 
+const step = (kind: "same" | "add" | "del", line: Line): Step => ({ kind, depth: line.depth, text: line.text });
+
 /**
  * Where provisions were removed and others put in their place, pairs each
  * removed one with the first added one that shares most of its words, so the
@@ -100,8 +107,8 @@ type Step = Exclude<Row, { kind: "gap" }>;
 function pairUp(removed: Line[], added: Line[]): Step[] {
   const out: Step[] = [];
   if (!removed.length || !added.length || removed.length * added.length > 200_000) {
-    for (const l of removed) out.push({ kind: "del", ...l });
-    for (const l of added) out.push({ kind: "add", ...l });
+    for (const l of removed) out.push(step("del", l));
+    for (const l of added) out.push(step("add", l));
     return out;
   }
   const addedWords = added.map((l) => words(l.text));
@@ -116,14 +123,14 @@ function pairUp(removed: Line[], added: Line[]): Step[] {
       }
     }
     if (match < 0) {
-      out.push({ kind: "del", ...line });
+      out.push(step("del", line));
       continue;
     }
-    for (let k = next; k < match; k++) out.push({ kind: "add", ...added[k] });
+    for (let k = next; k < match; k++) out.push(step("add", added[k]));
     out.push({ kind: "change", depth: added[match].depth, parts: wordParts(line.text, added[match].text) });
     next = match + 1;
   }
-  for (let k = next; k < added.length; k++) out.push({ kind: "add", ...added[k] });
+  for (let k = next; k < added.length; k++) out.push(step("add", added[k]));
   return out;
 }
 
@@ -158,7 +165,7 @@ export function redline(before: Line[], after: Line[], opts: RedlineOptions = {}
   for (let c = 0; c < changes.length; c++) {
     const change = changes[c];
     if (!change.added && !change.removed) {
-      for (let k = 0; k < change.count; k++) steps.push({ kind: "same", ...after[j + k] });
+      for (let k = 0; k < change.count; k++) steps.push(step("same", after[j + k]));
       i += change.count;
       j += change.count;
       continue;

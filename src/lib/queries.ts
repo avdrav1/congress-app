@@ -153,7 +153,7 @@ export async function getBill(id: string) {
       actions: { orderBy: { seq: "asc" }, take: 12, select: { actionDate: true, text: true } },
       versions: { select: { type: true, date: true, url: true } },
       votes: { orderBy: { votedAt: "desc" }, select: voteRow },
-      _count: { select: { cosponsors: true, actions: true, texts: true } },
+      _count: { select: { cosponsors: true, actions: true, texts: true, provisions: true } },
     },
   });
   return bill;
@@ -307,4 +307,115 @@ export async function getFunnel(congress: number) {
       chamber: names.get(g.key)?.chamber ?? null,
     })),
   };
+}
+
+const lawRow = { id: true, type: true, number: true, title: true, congressNumber: true, lawNumber: true, lawType: true, latestActionDate: true } as const;
+
+/** The large laws that have been split into provisions, newest first, with how many provisions each has. */
+export async function getOmnibusLaws() {
+  "use cache";
+  cacheLife("hours");
+  const counts = await db.$queryRaw<{ billId: string; provisions: number; matched: number }[]>`
+    select p."billId",
+           count(*)::int as provisions,
+           (count(*) filter (where exists (select 1 from "ProvisionMatch" m where m."provisionId" = p.id)))::int as matched
+      from "Provision" p group by 1`;
+  const laws = await db.bill.findMany({
+    where: { id: { in: counts.map((c) => c.billId) } },
+    orderBy: [{ latestActionDate: "desc" }, { id: "asc" }],
+    select: lawRow,
+  });
+  const byId = new Map(counts.map((c) => [c.billId, c]));
+  return laws.map((l) => ({ ...l, provisions: byId.get(l.id)?.provisions ?? 0, matched: byId.get(l.id)?.matched ?? 0 }));
+}
+
+/** Every provision of one law, without its words: enough to draw the table of contents. */
+export async function getOmnibusOutline(billId: string) {
+  "use cache";
+  cacheLife("hours");
+  const law = await db.bill.findUnique({ where: { id: billId }, select: { ...lawRow, sourceUrl: true } });
+  if (!law) return null;
+  const provisions = await db.provision.findMany({
+    where: { billId },
+    orderBy: { seq: "asc" },
+    select: { seq: true, path: true, heading: true, textUrl: true, _count: { select: { matches: true } } },
+  });
+  if (!provisions.length) return null;
+  return { law, textUrl: provisions[0].textUrl, provisions: provisions.map((p) => ({ seq: p.seq, path: p.path, heading: p.heading, matches: p._count.matches })) };
+}
+
+export interface ProvisionHit {
+  billId: string;
+  seq: number;
+  heading: string;
+  path: string[];
+  /** A passage with the words searched for wrapped in « ». */
+  snippet: string;
+}
+
+/** Full-text search over provisions, in one law or in all of them. Best matches first. */
+export async function searchProvisions(query: string, billId: string | null): Promise<ProvisionHit[]> {
+  "use cache";
+  cacheLife("hours");
+  const q = query.trim().slice(0, 200);
+  if (!q) return [];
+  return db.$queryRaw<ProvisionHit[]>`
+    with q as (select websearch_to_tsquery('english', ${q}) as query),
+    hits as (
+      select p.id, p."billId", p.seq, p.heading, p.path, p.body,
+             ts_rank(to_tsvector('english', p."heading" || ' ' || left(p."body", 300000)), q.query) as rank
+        from "Provision" p, q
+       where to_tsvector('english', p."heading" || ' ' || left(p."body", 300000)) @@ q.query
+         and (${billId}::text is null or p."billId" = ${billId})
+       order by rank desc, p."billId", p.seq
+       limit 40)
+    select h."billId", h.seq, h.heading, h.path,
+           ts_headline('english', regexp_replace(left(h.body, 40000), '(^|\n)\d+[a-z]?\t', ' ', 'g'), q.query,
+                       'MaxWords=40, MinWords=18, MaxFragments=1, StartSel=«, StopSel=»') as snippet
+      from hits h, q
+     order by h.rank desc, h."billId", h.seq`;
+}
+
+/** One provision with its words, the bills that share its wording, and its neighbours. */
+export async function getProvision(billId: string, seq: number) {
+  "use cache";
+  cacheLife("hours");
+  const provision = await db.provision.findUnique({
+    where: { billId_seq: { billId, seq } },
+    select: {
+      seq: true,
+      path: true,
+      heading: true,
+      body: true,
+      textUrl: true,
+      bill: { select: lawRow },
+      matches: {
+        orderBy: [{ ofProvision: "desc" }, { billId: "asc" }],
+        select: {
+          ofProvision: true,
+          ofBill: true,
+          bill: { select: { id: true, type: true, number: true, title: true, sponsor: { select: { bioguideId: true, fullName: true } } } },
+        },
+      },
+    },
+  });
+  if (!provision) return null;
+  const count = await db.provision.count({ where: { billId } });
+  return { ...provision, lines: decodeLines(provision.body), count };
+}
+
+/** The large laws that share wording with a bill, with how many of their provisions do. */
+export async function getLawsSharingWording(billId: string) {
+  "use cache";
+  cacheLife("hours");
+  const rows = await db.$queryRaw<{ billId: string; provisions: number; first: number }[]>`
+    select p."billId", count(*)::int as provisions, min(p.seq)::int as first
+      from "ProvisionMatch" m join "Provision" p on p.id = m."provisionId"
+     where m."billId" = ${billId} group by 1 order by 2 desc limit 5`;
+  if (!rows.length) return [];
+  const laws = await db.bill.findMany({ where: { id: { in: rows.map((r) => r.billId) } }, select: lawRow });
+  return rows.flatMap((r) => {
+    const law = laws.find((l) => l.id === r.billId);
+    return law ? [{ ...r, law }] : [];
+  });
 }

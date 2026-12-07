@@ -12,7 +12,17 @@ import type { Job } from "./shared";
  * the most recent activity come first, and a run that is stopped picks up
  * where it left off.
  */
-export const billTextsJob: Job = async (db, opts) => {
+export const billTextsJob: Job = (db, opts) => loadTexts(db, opts, 2);
+
+/**
+ * The words of every bill, including the many with a single version. Only the
+ * omnibus explorer needs these, to find bills whose wording ended up inside a
+ * large law. It is tens of thousands of files for one Congress, so it is not
+ * part of `all`.
+ */
+export const allBillTextsJob: Job = (db, opts) => loadTexts(db, opts, 1);
+
+const loadTexts = async (db: Parameters<Job>[0], opts: Parameters<Job>[1], minVersions: number) => {
   const bills = await db.bill.findMany({
     where: { congressNumber: opts.congress },
     orderBy: [{ latestActionDate: "desc" }, { id: "asc" }],
@@ -29,7 +39,7 @@ export const billTextsJob: Job = async (db, opts) => {
       const code = versionCode(v.url);
       return v.url && code ? [{ type: v.type, url: v.url, code }] : [];
     });
-    if (versions.length < 2) continue;
+    if (versions.length < minVersions) continue;
     stats.bills++;
     for (const v of versions) {
       if (stored.has(v.url) && !opts.reparse) {
@@ -58,10 +68,10 @@ export const billTextsJob: Job = async (db, opts) => {
         };
         await db.billText.upsert({ where: { url: v.url }, create: { url: v.url, ...data }, update: data });
         stats.written++;
-        if (stats.written % 250 === 0) opts.log(`bill-texts: ${stats.written} written...`);
+        if (stats.written % 250 === 0) opts.log(`bill texts: ${stats.written} written...`);
       } catch (err) {
         stats.failed++;
-        opts.log(`bill-texts: failed on ${v.url}: ${err instanceof Error ? err.message : String(err)}`);
+        opts.log(`bill texts: failed on ${v.url}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }

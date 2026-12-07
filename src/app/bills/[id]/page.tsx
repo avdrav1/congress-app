@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { VotesTable } from "@/components/votes-table";
 import { billLabel, castLabel, formatDay, formatMoment, ordinal, roleLabel, sanitizeSummary } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
-import { getBill, getDistrictMembers, getPlainSummary, getPositionsOnBill } from "@/lib/queries";
+import { getBill, getDistrictMembers, getLawsSharingWording, getPlainSummary, getPositionsOnBill } from "@/lib/queries";
 
 const validId = (id: string) => /^\d{1,3}-[a-z]{1,7}-\d{1,5}$/.test(id);
 
@@ -53,6 +53,7 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
   const bill = await getBill(id);
   if (!bill) notFound();
   const plain = await getPlainSummary(bill.id);
+  const sharing = bill._count.provisions ? [] : await getLawsSharingWording(bill.id);
   const crsNote = bill.summaryHtml && (
     <p className="meta">
       Summary by the Congressional Research Service, a nonpartisan office of the Library of Congress
@@ -166,6 +167,27 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
               </ul>
             ) : (
               <p className="note">No text has been published yet.</p>
+            )}
+            {bill._count.provisions > 0 && (
+              <p className="source label">
+                <Link href={`/omnibus/${bill.id}`}>Explore this law section by section</Link>
+              </p>
+            )}
+            {sharing.length > 0 && (
+              <div className="source">
+                <h2 className="side-head">Wording also in a larger law</h2>
+                <ul className="timeline">
+                  {sharing.map((s) => (
+                    <li key={s.billId}>
+                      <Link href={`/omnibus/${s.billId}/${s.first}`}>{s.law.title}</Link>
+                      <span className="meta">
+                        {" "}
+                        {s.provisions === 1 ? "One provision shares" : `${s.provisions} provisions share`} wording with this bill.
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {bill._count.texts >= 2 && (
               <p className="source label">

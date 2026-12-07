@@ -8,8 +8,14 @@ const LEVELS = new Set([
   "division", "title", "subtitle", "part", "subpart", "chapter", "subchapter", "section", "subsection", "paragraph",
   "subparagraph", "clause", "subclause", "item", "subitem", "quoted-block", "whereas", "amendment-block",
   // The newer format (USLM), used for bills enrolled since 2026, spells some of these differently.
-  "quotedcontent", "level", "appropriations",
+  "quotedcontent", "level", "appropriations", "appropriations-major", "appropriations-intermediate", "appropriations-small",
 ]);
+/** What a provision is, when it is one the omnibus explorer splits a law on. */
+function kindOf(name: string): Line["kind"] {
+  if (name === "section") return "s";
+  if (name.startsWith("appropriations")) return "a";
+  return NAMED[name] ? "h" : undefined;
+}
 /** Elements that start a new line without going a level deeper. */
 const BREAKS = new Set([
   "legis-body", "resolution-body", "preamble", "continuation-text", "tr", "row", "p", "li", "br", "toc-entry",
@@ -59,6 +65,9 @@ export function billProvisions(source: string): Line[] {
   let openQuote = false;
   /** One entry per quoted block being read: whether its closing mark has been written yet. */
   const quoteClosed: boolean[] = [];
+  /** How many quoted blocks deep the reader is: a section quoted from another law is not a section of this one. */
+  let quoted = 0;
+  let pendingKind: Line["kind"];
 
   const flush = () => {
     const text = decode(current)
@@ -77,7 +86,10 @@ export function billProvisions(source: string): Line[] {
       last.text += /^[a-z]/.test(text) ? ` ${text}` : text;
       return;
     }
-    lines.push({ depth: Math.min(Math.max(depth - 1, 0), 9), text: openQuote ? `“${text}` : text });
+    const line: Line = { depth: Math.min(Math.max(depth - 1, 0), 9), text: openQuote ? `“${text}` : text };
+    if (pendingKind) line.kind = pendingKind;
+    pendingKind = undefined;
+    lines.push(line);
     openQuote = false;
   };
   const add = (text: string) => {
@@ -93,7 +105,7 @@ export function billProvisions(source: string): Line[] {
     current += text;
   };
 
-  const token = /<(\/?)([A-Za-z][\w.-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>|([^<]+)/g;
+  const token = /<(\/?)(?:[A-Za-z][\w.-]*:)?([A-Za-z][\w.-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>|([^<]+)/g;
   let sawElement = false;
   for (let m = token.exec(xml); m; m = token.exec(xml)) {
     if (m[5] !== undefined) {
@@ -114,6 +126,7 @@ export function billProvisions(source: string): Line[] {
       if (LEVELS.has(name)) {
         flush();
         depth--;
+        if (name === "quoted-block" || name === "quotedcontent") quoted--;
         if (name === "quoted-block" && !uslm) {
           const closed = quoteClosed.pop();
           if (openQuote) openQuote = false;
@@ -150,6 +163,8 @@ export function billProvisions(source: string): Line[] {
       sawElement = true;
       flush();
       if (!selfClosing) depth++;
+      if ((name === "quoted-block" || name === "quotedcontent") && !selfClosing) quoted++;
+      pendingKind = quoted ? undefined : kindOf(name);
       if (name === "quoted-block" && !selfClosing && !uslm) {
         openQuote = true;
         quoteClosed.push(false);
@@ -170,6 +185,10 @@ export function billProvisions(source: string): Line[] {
     } else if (name === "header" && afterName) {
       current = `${current.trimEnd()}—`;
       afterName = false;
+    } else if (name === "heading" && uslm && NAMED[stack[stack.length - 1]] && current.trim() && !/—\s*$/.test(current)) {
+      current = `${current.trimEnd()}—`;
+    } else if (name === "td" || name === "th" || name === "entry") {
+      if (current && !current.endsWith(" ")) current += " ";
     } else if (name === "header" || name === "text" || name === "content" || name === "chapeau") {
       if (current && !current.endsWith(" ") && !afterHeader) current += " ";
     }

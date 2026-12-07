@@ -124,6 +124,8 @@ model Bill {
   votes      Vote[]
   plain      BillSummary?
   texts      BillText[]
+  provisions Provision[]
+  foundIn    ProvisionMatch[]
 
   @@unique([congressNumber, type, number])
   @@index([sponsorId])
@@ -361,5 +363,45 @@ model BillText {
   body        String
   fetchedAt   DateTime @default(now())
 
+  @@index([billId])
+}
+
+/// One section, or one appropriations account, of a large law, so the law can
+/// be searched and browsed piece by piece. Replaced wholesale when the law's
+/// text is re-read.
+model Provision {
+  id      Int      @id @default(autoincrement())
+  billId  String
+  bill    Bill     @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// Position within the law, from 0.
+  seq     Int
+  /// "s" for a section, "a" for an appropriations account.
+  kind    String
+  /// The divisions and titles it sits under, outermost first.
+  path    String[]
+  heading String
+  /// Its lines, each written as "{depth}\t{text}".
+  body    String
+  /// The text version it was read from.
+  textUrl String
+
+  matches ProvisionMatch[]
+
+  @@unique([billId, seq])
+}
+
+/// A bill that shares most of a provision's wording. It records that the
+/// words overlap, not that one was copied from the other.
+model ProvisionMatch {
+  provisionId Int
+  provision   Provision @relation(fields: [provisionId], references: [id], onDelete: Cascade)
+  billId      String
+  bill        Bill      @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// Percentage of the provision's wording found in the bill.
+  ofProvision Int
+  /// Percentage of the bill's wording found in the provision.
+  ofBill      Int
+
+  @@id([provisionId, billId])
   @@index([billId])
 }
