@@ -2,7 +2,7 @@
 
 A plain-English guide to what Congress is doing, built for the general public. The name is a placeholder.
 
-The build plan and its phases are in `docs/PLAN.md`. Phases 0 (the data foundation) and 1 (My Congress: your members, bill and member pages, issues, the weekly digest and its email) are built. Phase 2 is next.
+The build plan and its phases are in `docs/PLAN.md`. Phases 0 (the data foundation) and 1 (My Congress: your members, bill and member pages, issues, the weekly digest and its email) are built. Phase 2 (legislation) is under way: comparing the versions of a bill and the count of how far bills get are built; the omnibus explorer is not started.
 
 ## Setup
 
@@ -13,7 +13,7 @@ pnpm install
 cp .env.example .env
 pnpm db:up            # Postgres on localhost:5433
 pnpm db:migrate
-pnpm ingest all       # about 10 minutes the first time
+pnpm ingest all       # about 10 minutes the first time, then about half an hour more for bill texts
 pnpm dev              # http://localhost:3000
 ```
 
@@ -49,6 +49,7 @@ Ingestion flags:
 | `house-votes` | [House Clerk roll call XML](https://clerk.house.gov/Votes) | House roll calls and each member's position |
 | `senate-votes` | [Senate roll call XML](https://www.senate.gov/general/XML.htm) | Senate roll calls and each senator's position |
 | `zip-districts` | Census Bureau district/ZCTA relationship file | ZIP code to district table |
+| `bill-texts` | [GovInfo bill text](https://www.govinfo.gov/app/collection/bills) | The words of each published version, for bills with more than one version |
 
 Jobs are safe to re-run. Each one keeps the files it downloads under `data/raw/` and records them in the `RawDocument` table; on the next run it asks the source only for what changed and rewrites only the rows whose source changed. Every run is logged in the `IngestRun` table.
 
@@ -62,6 +63,8 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/members/[id]` | A member's latest votes, committees, and bills sponsored and cosponsored |
 | `/bills/[id]` | What a bill does, where it stands, the roll calls on it and how your members voted |
 | `/digest` | One week in Congress for your district and issues; `?week=YYYY-MM-DD` (a Monday) for an earlier week |
+| `/bills/[id]/changes` | What was added, removed and reworded between two versions of a bill; `?from=ih&to=enr` picks the versions by GovInfo's stage code |
+| `/funnel` | How many bills get past committee, pass a chamber and become law, overall, by subject and by committee; `?congress=N` for an earlier Congress |
 
 The district and the chosen issues are kept in cookies. There are no accounts.
 
@@ -106,4 +109,7 @@ tests/                    unit tests and saved source files used as fixtures
 - **District lookup and redistricting.** The Census geocoder's default data switches to the next Congress's district lines before that Congress is seated. `lookupAddress` searches for the data set that has the lines for the Congress you ask about, so people are matched to who represents them now.
 - **Addresses are not stored.** Only the resulting state and district are kept.
 - **ZIP codes can span districts.** `lookupZip` returns every district a ZIP overlaps with its share of the area; when there is more than one, ask for a street address.
+- **Comparing versions.** Each version is reduced to its provisions, one per line, and the two lists are compared. Text a committee struck is left out, so a reported bill reads as it would if passed. Bills enrolled since 2026 are published in a newer file format (USLM) with different capitals and punctuation, so those alone never count as a change. Comparisons longer than 2,500 rows are cut off, with the counts still covering the whole bill.
+- **Amendments and the comparison.** The page lists amendments the record says were agreed to between the two versions' dates. The source does not say which words an amendment changed, so none is attributed to a particular change.
+- **How far bills get.** Only bills and joint resolutions are counted, since simple and concurrent resolutions cannot become law. Each is placed at the furthest step its Library of Congress action codes show. To add an earlier Congress to the comparison, run `pnpm ingest bills --congress N`.
 - **Vote-to-bill links.** A vote is linked to a bill only when its measure is a bill in the database. The measure as written in the source is always kept in `Vote.measureRef`, so nominations and procedural votes are still described.

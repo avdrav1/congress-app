@@ -34,6 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </Link>
             <nav className="site-nav__links" aria-label="Main">
               <Link href="/digest">Weekly digest</Link>
+              <Link href="/funnel">How far bills get</Link>
               <a href="#sources">Sources</a>
             </nav>
           </div>
@@ -47,6 +48,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <ul>
                 <li>
                   <a href="https://www.govinfo.gov/bulkdata/BILLSTATUS">Bills, GovInfo</a>
+                </li>
+                <li>
+                  <a href="https://www.govinfo.gov/app/collection/bills">Bill text, GovInfo</a>
                 </li>
                 <li>
                   <a href="https://clerk.house.gov/Votes">House votes, the Clerk</a>

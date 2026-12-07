@@ -58,6 +58,8 @@ The ProPublica Congress API is shut down and must not be used. Step one of phase
 - Weekly digest page, then email subscription.
 
 ### Phase 2: legislation (ideas 1, 3, 2)
+Status: the redline view and the bill funnel (historical rates only) are built. The omnibus explorer is not started.
+
 - Redline view between bill versions, with changes attributed to amendments where the data allows.
 - Bill funnel: where bills die, by Congress, committee and topic. Start with historical rates; add per-bill odds only once the rates are validated.
 - Omnibus explorer: provision-level search, with matching to standalone bills by text similarity. This is the hardest of the three and comes last.

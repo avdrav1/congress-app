@@ -123,6 +123,7 @@ model Bill {
   committees BillCommittee[]
   votes      Vote[]
   plain      BillSummary?
+  texts      BillText[]
 
   @@unique([congressNumber, type, number])
   @@index([sponsorId])
@@ -342,4 +343,23 @@ model Subscriber {
   /// Monday of the last week a digest was sent for, so a re-run sends nothing twice.
   lastDigestWeek DateTime? @db.Date
   createdAt      DateTime  @default(now())
+}
+
+/// The words of one published version of a bill, one provision per line, used
+/// to show what changed between versions. Keyed by the address of the source
+/// file, which never changes once published.
+model BillText {
+  url         String   @id
+  billId      String
+  bill        Bill     @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// GovInfo's short code for the stage, e.g. "ih", "rs", "enr".
+  code        String
+  versionType String
+  sha256      String
+  lineCount   Int
+  /// One provision per line, each written as "{depth}\t{text}".
+  body        String
+  fetchedAt   DateTime @default(now())
+
+  @@index([billId])
 }

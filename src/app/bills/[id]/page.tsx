@@ -167,6 +167,11 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
             ) : (
               <p className="note">No text has been published yet.</p>
             )}
+            {bill._count.texts >= 2 && (
+              <p className="source label">
+                <Link href={`/bills/${bill.id}/changes`}>See what changed between versions</Link>
+              </p>
+            )}
           </aside>
         </div>
       </section>

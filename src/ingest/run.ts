@@ -3,13 +3,14 @@
  *
  *   pnpm ingest <job> [--congress N] [--reparse] [--offline]
  *
- * Jobs: members, committees, bills, house-votes, senate-votes, zip-districts, all.
+ * Jobs: members, committees, bills, bill-texts, house-votes, senate-votes, zip-districts, all.
  * `all` runs them in dependency order. The Congress defaults to the one
  * sitting today, so the same command keeps working after a new Congress starts.
  */
 import "dotenv/config";
 import { currentCongress } from "../lib/congress";
 import { db } from "../lib/db";
+import { billTextsJob } from "./jobs/bill-texts";
 import { billsJob } from "./jobs/bills";
 import { committeesJob } from "./jobs/committees";
 import { membersJob } from "./jobs/members";
@@ -21,11 +22,13 @@ const JOBS: Record<string, Job> = {
   members: membersJob,
   committees: committeesJob,
   bills: billsJob,
+  "bill-texts": billTextsJob,
   "house-votes": houseVotesJob,
   "senate-votes": senateVotesJob,
   "zip-districts": zipDistrictsJob,
 };
-const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts"];
+// Bill texts come last: thousands of small files, and nothing else waits on them.
+const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "bill-texts"];
 
 function usage(): never {
   console.error(`Usage: pnpm ingest <${[...ORDER, "all"].join("|")}> [--congress N] [--reparse] [--offline]`);

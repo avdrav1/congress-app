@@ -55,3 +55,10 @@ const MONTHS: Record<string, number> = {
 export function monthNumber(name: string): number | null {
   return MONTHS[name.slice(0, 3).toLowerCase()] ?? null;
 }
+
+const WASHINGTON_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** The calendar date in Washington at a given moment, as a date-only value (midnight UTC). */
+export function washingtonDay(moment: Date): Date {
+  return dateOnly(WASHINGTON_DAY.format(moment))!;
+}
