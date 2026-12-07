@@ -1,0 +1,110 @@
+import Link from "next/link";
+import { billLabel, castLabel, formatMoment, votePage } from "@/lib/format";
+
+export interface VoteRow {
+  id: string;
+  chamber: string;
+  rollNumber: number;
+  votedAt: Date;
+  question: string;
+  description: string | null;
+  result: string;
+  measureRef: string | null;
+  yeas: number;
+  nays: number;
+  sourceUrl: string;
+  bill: { id: string; type: string; number: number; title: string } | null;
+  positions?: { memberId: string; cast: string; rawCast: string }[];
+}
+
+const clip = (text: string, max = 56) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+
+function About({ v }: { v: VoteRow }) {
+  if (v.bill) {
+    return (
+      <span className="about">
+        <Link href={`/bills/${v.bill.id}`}>
+          {billLabel(v.bill.type, v.bill.number)}, {clip(v.bill.title)}
+        </Link>
+      </span>
+    );
+  }
+  const text = v.description ?? v.measureRef;
+  return text ? <span className="about">{clip(text)}</span> : null;
+}
+
+/**
+ * Roll calls as a table. With `columns`, each named member gets a column with
+ * their position; without, the table shows the result and the tally.
+ */
+export function VotesTable({
+  votes,
+  columns,
+  hideMeasure,
+}: {
+  votes: VoteRow[];
+  columns?: { id: string; label: string }[];
+  /** Leave out the measure line, for a page that is already about that measure. */
+  hideMeasure?: boolean;
+}) {
+  return (
+    <div className="table-wrap">
+      <table className="stack">
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col">Vote</th>
+            {columns ? (
+              columns.map((c) => (
+                <th scope="col" key={c.id}>
+                  {c.label}
+                </th>
+              ))
+            ) : (
+              <>
+                <th scope="col">Result</th>
+                <th scope="col">Yes and no</th>
+              </>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {votes.map((v) => (
+            <tr key={v.id}>
+              <td className="when">
+                <time dateTime={v.votedAt.toISOString()}>{formatMoment(v.votedAt)}</time>
+                <br />
+                <a className="meta" href={votePage(v)}>
+                  {v.chamber === "HOUSE" ? "House" : "Senate"} {v.rollNumber}
+                </a>
+              </td>
+              <td className="what">
+                <span className="question">{v.question}</span>
+                {!hideMeasure && <About v={v} />}
+              </td>
+              {columns ? (
+                columns.map((c) => {
+                  const p = v.positions?.find((x) => x.memberId === c.id);
+                  return (
+                    <td className="cast" key={c.id} data-label={c.label}>
+                      {p ? castLabel(p.cast, p.rawCast) : <span className="meta">Not in this chamber</span>}
+                    </td>
+                  );
+                })
+              ) : (
+                <>
+                  <td className="result" data-label="Result">
+                    {v.result}
+                  </td>
+                  <td className="cast num" data-label="Yes and no">
+                    {v.yeas} to {v.nays}
+                  </td>
+                </>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

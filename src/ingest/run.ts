@@ -1,0 +1,78 @@
+/**
+ * Ingestion entry point.
+ *
+ *   pnpm ingest <job> [--congress N] [--reparse] [--offline]
+ *
+ * Jobs: members, committees, bills, house-votes, senate-votes, zip-districts, all.
+ * `all` runs them in dependency order. The Congress defaults to the one
+ * sitting today, so the same command keeps working after a new Congress starts.
+ */
+import "dotenv/config";
+import { currentCongress } from "../lib/congress";
+import { db } from "../lib/db";
+import { billsJob } from "./jobs/bills";
+import { committeesJob } from "./jobs/committees";
+import { membersJob } from "./jobs/members";
+import type { Job, JobStats } from "./jobs/shared";
+import { houseVotesJob, relinkVotes, senateVotesJob } from "./jobs/votes";
+import { zipDistrictsJob } from "./jobs/zip-districts";
+
+const JOBS: Record<string, Job> = {
+  members: membersJob,
+  committees: committeesJob,
+  bills: billsJob,
+  "house-votes": houseVotesJob,
+  "senate-votes": senateVotesJob,
+  "zip-districts": zipDistrictsJob,
+};
+const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts"];
+
+function usage(): never {
+  console.error(`Usage: pnpm ingest <${[...ORDER, "all"].join("|")}> [--congress N] [--reparse] [--offline]`);
+  process.exit(2);
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const name = args.find((a) => !a.startsWith("--"));
+  if (!name || (name !== "all" && !JOBS[name])) usage();
+
+  let congress = currentCongress();
+  const ci = args.indexOf("--congress");
+  if (ci >= 0) {
+    congress = Number(args[ci + 1]);
+    if (!Number.isInteger(congress) || congress < 1) usage();
+  }
+  const opts = {
+    congress,
+    reparse: args.includes("--reparse"),
+    offline: args.includes("--offline"),
+    log: (m: string) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`),
+  };
+
+  let failed = false;
+  for (const jobName of name === "all" ? ORDER : [name]) {
+    const run = await db.ingestRun.create({ data: { job: jobName, congress } });
+    opts.log(`${jobName}: starting (Congress ${congress})`);
+    try {
+      const stats: JobStats = await JOBS[jobName](db, opts);
+      if (jobName.endsWith("-votes") || jobName === "bills") {
+        const linked = await relinkVotes(db, congress);
+        if (linked) stats.votesLinkedToBills = linked;
+      }
+      await db.ingestRun.update({ where: { id: run.id }, data: { finishedAt: new Date(), ok: true, stats } });
+      opts.log(`${jobName}: done ${JSON.stringify(stats)}`);
+    } catch (err) {
+      failed = true;
+      const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
+      await db.ingestRun.update({ where: { id: run.id }, data: { finishedAt: new Date(), ok: false, error: message } });
+      console.error(`${jobName}: FAILED\n${message}`);
+      // Later jobs depend on earlier ones, so stop here.
+      break;
+    }
+  }
+  await db.$disconnect();
+  process.exit(failed ? 1 : 0);
+}
+
+main();

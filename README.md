@@ -1,36 +1,109 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Congress app
 
-## Getting Started
+A plain-English guide to what Congress is doing, built for the general public. The name is a placeholder.
 
-First, run the development server:
+The build plan and its phases are in `docs/PLAN.md`. Phases 0 (the data foundation) and 1 (My Congress: your members, bill and member pages, issues, the weekly digest and its email) are built. Phase 2 is next.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Setup
+
+Requires Node 20.19+, pnpm and Docker.
+
+```sh
+pnpm install
+cp .env.example .env
+pnpm db:up            # Postgres on localhost:5433
+pnpm db:migrate
+pnpm ingest all       # about 10 minutes the first time
+pnpm dev              # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+No API keys are needed to load the data or run the site: every source is public bulk data. Two optional parts need credentials, both set in `.env`: plain-English summaries (an Anthropic API key) and sending email (an SMTP server).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+After pulling a change to `prisma/schema.prisma`, run `pnpm db:migrate` and restart `pnpm dev`, which otherwise keeps using the old database client.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Commands
 
-## Learn More
+| Command | What it does |
+|---|---|
+| `pnpm ingest <job>` | Run one ingestion job, or `all` for every job in order |
+| `pnpm lookup "<address>"` or `pnpm lookup <zip>` | Show the members for an address or ZIP code |
+| `pnpm summarize` | Write plain-English summaries with Claude for bills that were voted on or became law |
+| `pnpm digest:send` | Email last week's digest to confirmed subscribers |
+| `pnpm test` | Unit tests (parsers, date maths, lookups, digest) |
+| `pnpm typecheck` | TypeScript check |
+| `pnpm dev` | Next.js dev server |
 
-To learn more about Next.js, take a look at the following resources:
+Ingestion flags:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `--congress N` targets a specific Congress. The default is the one sitting today, so the same command keeps working when the 120th starts on 3 January 2027.
+- `--reparse` rebuilds the database rows from the stored source files, for use after a parser change.
+- `--offline` works only from stored files and makes no network requests.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Ingestion jobs
 
-## Deploy on Vercel
+| Job | Source | Loads |
+|---|---|---|
+| `members` | [unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) | Members and their terms, including people who left since the previous Congress began |
+| `committees` | [unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) | Who sits on each full committee today |
+| `bills` | [GovInfo BILLSTATUS bulk data](https://www.govinfo.gov/bulkdata/BILLSTATUS) | Bills, actions, cosponsors, committees, text versions, amendments, CRS summaries |
+| `house-votes` | [House Clerk roll call XML](https://clerk.house.gov/Votes) | House roll calls and each member's position |
+| `senate-votes` | [Senate roll call XML](https://www.senate.gov/general/XML.htm) | Senate roll calls and each senator's position |
+| `zip-districts` | Census Bureau district/ZCTA relationship file | ZIP code to district table |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Jobs are safe to re-run. Each one keeps the files it downloads under `data/raw/` and records them in the `RawDocument` table; on the next run it asks the source only for what changed and rewrites only the rows whose source changed. Every run is logged in the `IngestRun` table.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd timer). Once a day is enough for bills; votes can be run more often while Congress is in session.
+
+## Pages
+
+| Page | What it shows |
+|---|---|
+| `/` | Address or ZIP lookup; then your three members, their latest votes, and bills on the issues you pick |
+| `/members/[id]` | A member's latest votes, committees, and bills sponsored and cosponsored |
+| `/bills/[id]` | What a bill does, where it stands, the roll calls on it and how your members voted |
+| `/digest` | One week in Congress for your district and issues; `?week=YYYY-MM-DD` (a Monday) for an earlier week |
+
+The district and the chosen issues are kept in cookies. There are no accounts.
+
+## Plain-English summaries
+
+`pnpm summarize` sends the latest text of each bill that has had a roll call or become law to Claude and stores a one-sentence headline and a few points. A bill is summarized again only when a newer version of its text is published.
+
+- Flags: `--limit N` (default 20), `--bill 119-hr-1`, `--congress N`, `--max-chars N`, `--dry-run` (lists what would be sent and how long each text is, without calling the model).
+- Texts over 400,000 characters (about 100,000 tokens) are skipped and listed, never cut short. Raise `--max-chars` to include them.
+- Set `ANTHROPIC_API_KEY` in `.env`. The model is `SUMMARY_MODEL` (default `claude-opus-5-5`).
+- **Summaries are hidden on the site until `SHOW_PLAIN_SUMMARIES="on"`.** The plan calls for checking a sample of 30 against the bill text for accuracy and neutral wording first. Until then bill pages show the Congressional Research Service summary, as before.
+
+## Weekly digest by email
+
+A visitor who has looked up a district can leave an email address on `/digest`. They get one message with a link to confirm; nothing else is sent until they open it. Every digest has an unsubscribe link, and mail programs' one-click unsubscribe is supported.
+
+- Set `SMTP_URL`, `MAIL_FROM` and `APP_URL` in `.env`. Without `SMTP_URL`, messages are printed to the server console, which is enough to follow a confirmation link in development.
+- Run `pnpm digest:send` each Monday (cron or a systemd timer), after `pnpm ingest all`. It sends the week that just ended. `--week YYYY-MM-DD` picks another week; `--dry-run` prints the messages instead.
+- It is safe to re-run: each subscriber's last week is recorded, so nobody gets the same digest twice.
+- Only the email address, district and issues are stored.
+
+## Layout
+
+```
+prisma/schema.prisma      database schema
+src/lib/                  shared code: db client, Congress date maths, district lookup
+src/ingest/http.ts        rate-limited fetch with retries
+src/ingest/raw.ts         raw file store
+src/ingest/parsers/       pure functions: source file in, typed objects out
+src/ingest/jobs/          one file per job: fetch, parse, write
+src/ingest/run.ts         command-line entry point
+src/lib/digest.ts         the weekly digest, shared by the page and the email
+src/lib/issues.ts         the issues a visitor can follow, mapped to policy areas
+src/lib/summarize.ts      the prompt and the call to Claude
+src/scripts/              summarize, digest:send and lookup commands
+src/app/                  pages and server actions
+tests/                    unit tests and saved source files used as fixtures
+```
+
+## Things worth knowing
+
+- **District lookup and redistricting.** The Census geocoder's default data switches to the next Congress's district lines before that Congress is seated. `lookupAddress` searches for the data set that has the lines for the Congress you ask about, so people are matched to who represents them now.
+- **Addresses are not stored.** Only the resulting state and district are kept.
+- **ZIP codes can span districts.** `lookupZip` returns every district a ZIP overlaps with its share of the area; when there is more than one, ask for a street address.
+- **Vote-to-bill links.** A vote is linked to a bill only when its measure is a bill in the database. The measure as written in the source is always kept in `Vote.measureRef`, so nominations and procedural votes are still described.

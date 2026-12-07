@@ -1,0 +1,79 @@
+/**
+ * Polite HTTP for ingestion: identifies itself, spaces out requests per host,
+ * and retries transient failures with backoff.
+ */
+
+const MIN_INTERVAL_MS = 300;
+const nextAllowed = new Map<string, number>();
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export interface FetchResult {
+  status: number;
+  /** null on 304 Not Modified and on 404. */
+  body: Buffer | null;
+  etag: string | null;
+  lastModified: string | null;
+}
+
+export interface FetchOptions {
+  etag?: string | null;
+  lastModified?: string | null;
+  accept?: string;
+  retries?: number;
+  timeoutMs?: number;
+}
+
+async function throttle(host: string): Promise<void> {
+  const now = Date.now();
+  const at = Math.max(now, nextAllowed.get(host) ?? 0);
+  nextAllowed.set(host, at + MIN_INTERVAL_MS);
+  if (at > now) await sleep(at - now);
+}
+
+export async function fetchPolite(url: string, opts: FetchOptions = {}): Promise<FetchResult> {
+  const { retries = 4, timeoutMs = 180_000 } = opts;
+  const host = new URL(url).host;
+  const headers: Record<string, string> = {
+    "User-Agent": process.env.INGEST_USER_AGENT || "congress-app/0.1",
+  };
+  if (opts.accept) headers.Accept = opts.accept;
+  if (opts.etag) headers["If-None-Match"] = opts.etag;
+  if (opts.lastModified) headers["If-Modified-Since"] = opts.lastModified;
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    await throttle(host);
+    try {
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
+      const meta = { etag: res.headers.get("etag"), lastModified: res.headers.get("last-modified") };
+      if (res.status === 304 || res.status === 404) {
+        return { status: res.status, body: null, ...meta };
+      }
+      if (res.ok) {
+        return { status: res.status, body: Buffer.from(await res.arrayBuffer()), ...meta };
+      }
+      if (res.status === 429 || res.status >= 500) {
+        const retryAfter = Number(res.headers.get("retry-after"));
+        lastError = new Error(`HTTP ${res.status} for ${url}`);
+        await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** attempt);
+        continue;
+      }
+      throw new HttpError(res.status, url);
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      lastError = err;
+      await sleep(1000 * 2 ** attempt);
+    }
+  }
+  throw new Error(`Giving up on ${url} after ${retries + 1} attempts: ${String(lastError)}`);
+}
+
+export class HttpError extends Error {
+  constructor(
+    public status: number,
+    public url: string,
+  ) {
+    super(`HTTP ${status} for ${url}`);
+  }
+}

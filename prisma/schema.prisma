@@ -1,0 +1,345 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Chamber {
+  HOUSE
+  SENATE
+}
+
+enum VoteCast {
+  YEA
+  NAY
+  PRESENT
+  NOT_VOTING
+  OTHER
+}
+
+model Congress {
+  number    Int    @id
+  startYear Int
+  endYear   Int
+  bills     Bill[]
+  votes     Vote[]
+}
+
+/// A person who serves or has served in Congress. The party/state/district/chamber
+/// columns describe their most recent term; history lives in Term.
+model Member {
+  bioguideId  String    @id
+  lisId       String?   @unique
+  firstName   String
+  lastName    String
+  fullName    String
+  birthday    DateTime? @db.Date
+  party       String?
+  state       String?
+  /// 0 for at-large seats and delegates; null for senators.
+  district    Int?
+  chamber     Chamber?
+  senateClass Int?
+  inOffice    Boolean   @default(false)
+  officialUrl String?
+  phone       String?
+  contactForm String?
+  fecIds      String[]
+  govtrackId  Int?
+  icpsrId     Int?
+  updatedAt   DateTime  @updatedAt
+
+  terms         Term[]
+  committees    CommitteeSeat[]
+  sponsored     Bill[]
+  cosponsored   Cosponsorship[]
+  amendments    Amendment[]
+  votePositions VotePosition[]
+
+  @@index([state, chamber, inOffice])
+  @@index([state, district, inOffice])
+}
+
+model Term {
+  id          Int      @id @default(autoincrement())
+  memberId    String
+  member      Member   @relation(fields: [memberId], references: [bioguideId], onDelete: Cascade)
+  chamber     Chamber
+  startDate   DateTime @db.Date
+  endDate     DateTime @db.Date
+  state       String
+  district    Int?
+  party       String?
+  senateClass Int?
+
+  @@unique([memberId, chamber, startDate])
+  @@index([startDate, endDate])
+}
+
+model Committee {
+  systemCode String          @id
+  name       String
+  chamber    String?
+  type       String?
+  bills      BillCommittee[]
+}
+
+model Bill {
+  /// "{congress}-{type}-{number}", e.g. "119-hr-144".
+  id               String    @id
+  congressNumber   Int
+  congress         Congress  @relation(fields: [congressNumber], references: [number])
+  /// Lower-case bill type: hr, s, hjres, sjres, hconres, sconres, hres, sres.
+  type             String
+  number           Int
+  title            String
+  originChamber    Chamber?
+  introducedDate   DateTime? @db.Date
+  sponsorId        String?
+  sponsor          Member?   @relation(fields: [sponsorId], references: [bioguideId])
+  policyArea       String?
+  subjects         String[]
+  latestActionDate DateTime? @db.Date
+  latestActionText String?
+  /// Public or private law number, e.g. "119-21", when enacted.
+  lawNumber        String?
+  lawType          String?
+  /// Most recent CRS summary (HTML) and the stage it describes.
+  summaryHtml      String?
+  summaryStage     String?
+  summaryDate      DateTime? @db.Date
+  sourceUrl        String
+  sourceUpdatedAt  DateTime?
+  /// sha256 of the source XML, so unchanged bills are skipped on re-ingest.
+  sourceHash       String
+
+  versions   BillVersion[]
+  actions    BillAction[]
+  cosponsors Cosponsorship[]
+  amendments Amendment[]
+  committees BillCommittee[]
+  votes      Vote[]
+  plain      BillSummary?
+
+  @@unique([congressNumber, type, number])
+  @@index([sponsorId])
+  @@index([latestActionDate])
+  @@index([policyArea])
+  @@index([introducedDate])
+}
+
+model BillVersion {
+  id     Int       @id @default(autoincrement())
+  billId String
+  bill   Bill      @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// Stage name, e.g. "Introduced in House", "Enrolled Bill".
+  type   String
+  date   DateTime?
+  url    String?
+
+  @@index([billId])
+}
+
+model BillAction {
+  id           Int      @id @default(autoincrement())
+  billId       String
+  bill         Bill     @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// Position within the source list, newest first.
+  seq          Int
+  actionDate   DateTime @db.Date
+  text         String
+  type         String?
+  actionCode   String?
+  sourceSystem String?
+
+  @@index([billId, actionDate])
+  @@index([actionDate])
+}
+
+model BillCommittee {
+  billId        String
+  bill          Bill      @relation(fields: [billId], references: [id], onDelete: Cascade)
+  committeeCode String
+  committee     Committee @relation(fields: [committeeCode], references: [systemCode])
+
+  @@id([billId, committeeCode])
+}
+
+model Cosponsorship {
+  billId          String
+  bill            Bill      @relation(fields: [billId], references: [id], onDelete: Cascade)
+  memberId        String
+  member          Member    @relation(fields: [memberId], references: [bioguideId])
+  sponsorshipDate DateTime? @db.Date
+  isOriginal      Boolean   @default(false)
+  withdrawnDate   DateTime? @db.Date
+
+  @@id([billId, memberId])
+  @@index([memberId])
+}
+
+model Amendment {
+  /// "{congress}-{type}-{number}", e.g. "119-samdt-2851".
+  id               String    @id
+  billId           String
+  bill             Bill      @relation(fields: [billId], references: [id], onDelete: Cascade)
+  type             String
+  number           Int
+  chamber          Chamber?
+  sponsorId        String?
+  sponsor          Member?   @relation(fields: [sponsorId], references: [bioguideId])
+  purpose          String?
+  description      String?
+  submittedDate    DateTime? @db.Date
+  latestActionDate DateTime? @db.Date
+  latestActionText String?
+
+  @@index([billId])
+}
+
+model Vote {
+  /// "{congress}-{h|s}-{session}-{roll}", e.g. "119-h-2-74".
+  id             String   @id
+  congressNumber Int
+  congress       Congress @relation(fields: [congressNumber], references: [number])
+  chamber        Chamber
+  session        Int
+  rollNumber     Int
+  votedAt        DateTime
+  question       String
+  description    String?
+  result         String
+  voteType       String?
+  /// The measure as written in the source ("H RES 1075", "PN806-1"), always kept.
+  measureRef     String?
+  /// Set only when the measure is a bill we have ingested.
+  billId         String?
+  bill           Bill?    @relation(fields: [billId], references: [id], onDelete: SetNull)
+  amendmentRef   String?
+  yeas           Int
+  nays           Int
+  present        Int
+  notVoting      Int
+  sourceUrl      String
+  sourceHash     String
+
+  positions VotePosition[]
+
+  @@unique([congressNumber, chamber, session, rollNumber])
+  @@index([billId])
+  @@index([votedAt])
+}
+
+model VotePosition {
+  voteId   String
+  vote     Vote     @relation(fields: [voteId], references: [id], onDelete: Cascade)
+  memberId String
+  member   Member   @relation(fields: [memberId], references: [bioguideId])
+  cast     VoteCast
+  /// The position exactly as recorded ("Aye", "Not Voting", a candidate's name).
+  rawCast  String
+  /// Party and state as recorded on the vote itself.
+  party    String?
+  state    String?
+
+  @@id([voteId, memberId])
+  @@index([memberId])
+}
+
+/// ZIP code tabulation areas mapped to the districts they overlap. A ZIP can
+/// span several districts, so lookups may return more than one row.
+model ZipDistrict {
+  congressNumber Int
+  zip            String
+  state          String
+  district       Int
+  /// Land area of the overlap in square metres, used to rank candidates.
+  landArea       BigInt
+
+  @@id([congressNumber, zip, state, district])
+  @@index([zip])
+}
+
+/// Index of every file the ingestion jobs have downloaded. The bytes live on
+/// disk under RAW_DIR so parsers can be re-run without fetching again.
+model RawDocument {
+  source       String
+  key          String
+  path         String
+  sha256       String
+  bytes        Int
+  etag         String?
+  lastModified String?
+  fetchedAt    DateTime
+
+  @@id([source, key])
+}
+
+model IngestRun {
+  id         Int       @id @default(autoincrement())
+  job        String
+  congress   Int?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  ok         Boolean?
+  stats      Json?
+  error      String?
+
+  @@index([job, startedAt])
+}
+
+/// A seat on a full committee in the current Congress, from the
+/// congress-legislators project. Replaced wholesale on each ingest.
+model CommitteeSeat {
+  memberId      String
+  member        Member  @relation(fields: [memberId], references: [bioguideId], onDelete: Cascade)
+  /// The project's committee code, e.g. "HSAG".
+  committeeId   String
+  committeeName String
+  committeeUrl  String?
+  /// "Chair", "Ranking Member" and so on; null for ordinary members.
+  title         String?
+  rank          Int?
+
+  @@id([memberId, committeeId])
+}
+
+/// A plain-English summary written by a language model from the bill's text.
+/// One per bill, replaced when a newer version of the text is published.
+model BillSummary {
+  billId      String    @id
+  bill        Bill      @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// One sentence saying what the bill does.
+  headline    String
+  /// Two to five short points with the main provisions.
+  points      String[]
+  /// The text version the summary was written from.
+  versionType String?
+  versionDate DateTime?
+  textUrl     String
+  textHash    String
+  model       String
+  createdAt   DateTime  @default(now())
+}
+
+/// Someone who asked for the weekly digest by email. Holds the district, never
+/// a street address.
+model Subscriber {
+  id             Int       @id @default(autoincrement())
+  email          String    @unique
+  state          String
+  district       Int
+  /// Issue slugs from src/lib/issues.ts.
+  issues         String[]
+  /// Random secret used in the confirm and unsubscribe links.
+  token          String    @unique
+  confirmSentAt  DateTime?
+  confirmedAt    DateTime?
+  unsubscribedAt DateTime?
+  /// Monday of the last week a digest was sent for, so a re-run sends nothing twice.
+  lastDigestWeek DateTime? @db.Date
+  createdAt      DateTime  @default(now())
+}

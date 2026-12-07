@@ -1,0 +1,157 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { BillRows } from "@/components/bill-rows";
+import { VotesTable } from "@/components/votes-table";
+import { billLabel, formatDay, ordinal, roleLabel, seatLabel } from "@/lib/format";
+import { getMember } from "@/lib/queries";
+
+const validId = (id: string) => /^[A-Z]\d{6}$/.test(id);
+
+export async function generateMetadata({ params }: PageProps<"/members/[id]">): Promise<Metadata> {
+  const { id } = await params;
+  const data = validId(id) ? await getMember(id) : null;
+  return { title: data ? data.member.fullName : "Member not found" };
+}
+
+export default function MemberPage({ params }: PageProps<"/members/[id]">) {
+  return (
+    <Suspense fallback={<div className="skeleton" aria-busy="true" />}>
+      <Member params={params} />
+    </Suspense>
+  );
+}
+
+async function Member({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!validId(id)) notFound();
+  const data = await getMember(id);
+  if (!data) notFound();
+  const { member: m, positions, sponsored, sponsoredCount, cosponsoredCount, cosponsored, committees, congress } = data;
+  const votes = positions.map((p) => ({ ...p.vote, positions: [{ memberId: id, cast: p.cast, rawCast: p.rawCast }] }));
+
+  return (
+    <>
+      <section className="section section--first record-head">
+        <div className="container">
+          <div className="head">
+            <h1>{m.fullName}</h1>
+            <p className="lead">
+              {m.inOffice ? "" : "Former "}
+              {roleLabel(m)}, {seatLabel(m)}
+            </p>
+          </div>
+          <dl className="facts">
+            <div>
+              <dt>Party</dt>
+              <dd className="plain">{m.party ?? "Not recorded"}</dd>
+            </div>
+            <div>
+              <dt>Bills sponsored, {ordinal(congress)} Congress</dt>
+              <dd>{sponsoredCount}</dd>
+            </div>
+            <div>
+              <dt>Bills cosponsored</dt>
+              <dd>{cosponsoredCount}</dd>
+            </div>
+            <div>
+              <dt>Office</dt>
+              <dd className="plain">
+                {m.phone ? <a href={`tel:${m.phone}`}>{m.phone}</a> : "No phone listed"}
+                {m.officialUrl && (
+                  <>
+                    <br />
+                    <a href={m.officialUrl}>Official website</a>
+                  </>
+                )}
+              </dd>
+            </div>
+          </dl>
+          <p className="source label">
+            <a href={`https://bioguide.congress.gov/search/bio/${m.bioguideId}`}>
+              Official biography in the Biographical Directory of Congress
+            </a>
+          </p>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="container opens">
+          <div className="head">
+            <h2>Latest votes</h2>
+            <p className="lead">The fifteen most recent roll calls, newest first.</p>
+          </div>
+          {votes.length ? (
+            <VotesTable votes={votes} columns={[{ id, label: "Position" }]} />
+          ) : (
+            <p className="note">No roll call votes are on record for this member in the Congresses loaded so far.</p>
+          )}
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="container opens">
+          <div className="head">
+            <h2>Committees</h2>
+            <p className="lead">The full committees this member sits on today.</p>
+          </div>
+          {committees.length ? (
+            <ul className="rows">
+              {committees.map((c) => (
+                <li key={c.committeeId}>
+                  <span className="rows__title">
+                    {c.committeeUrl ? <a href={c.committeeUrl}>{c.committeeName}</a> : c.committeeName}
+                  </span>
+                  <span className="rows__fact label">{c.title ?? "Member"}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="note">
+              {m.inOffice ? "No committee seats are on record for this member." : "Committee seats are listed only for members now in office."}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className="section section--wide">
+        <div className="container opens">
+          <div className="head">
+            <h2>Bills sponsored</h2>
+            <p className="lead">The ten most recent of {sponsoredCount} in this Congress.</p>
+          </div>
+          {sponsored.length ? (
+            <ul className="rows">
+              {sponsored.map((b) => (
+                <li key={b.id}>
+                  <span className="rows__title">
+                    <Link href={`/bills/${b.id}`}>{b.title}</Link>
+                  </span>
+                  <span className="rows__fact label">{billLabel(b.type, b.number)}</span>
+                  <time className="rows__when meta">{formatDay(b.introducedDate)}</time>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="note">This member has not sponsored a bill in the {ordinal(congress)} Congress.</p>
+          )}
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="container opens">
+          <div className="head">
+            <h2>Bills cosponsored</h2>
+            <p className="lead">The ten this member most recently signed on to, of {cosponsoredCount} in this Congress.</p>
+          </div>
+          {cosponsored.length ? (
+            <BillRows bills={cosponsored.map((c) => ({ ...c.bill, when: c.sponsorshipDate }))} />
+          ) : (
+            <p className="note">This member has not cosponsored a bill in the {ordinal(congress)} Congress.</p>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
