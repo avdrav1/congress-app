@@ -94,10 +94,24 @@ The district and the chosen issues are kept in cookies. There are no accounts.
 
 `pnpm summarize` sends the latest text of each bill that has had a roll call or become law to Claude and stores a one-sentence headline and a few points. A bill is summarized again only when a newer version of its text is published.
 
-- Flags: `--limit N` (default 20), `--bill 119-hr-1`, `--congress N`, `--max-chars N`, `--dry-run` (lists what would be sent and how long each text is, without calling the model).
+- Every summary is written in two requests: a draft, then a fresh reading of the same text that checks each claim in the draft and returns it corrected. The second request reads the text from the prompt cache. A headline over 30 words is sent back to be shortened.
+- Flags: `--limit N` (default 20), `--bill 119-hr-1`, `--congress N`, `--max-chars N`, `--workers N` (bills at a time, default 1), `--check-over N` (give the second reading only to texts over N characters; default 0, every text), `--redo` (write again for bills that already have a summary, after a change to the prompt), `--dry-run` (lists what would be sent and how long each text is, without calling the model).
 - Texts over 400,000 characters (about 100,000 tokens) are skipped and listed, never cut short. Raise `--max-chars` to include them.
 - Set `ANTHROPIC_API_KEY` in `.env`. The model is `SUMMARY_MODEL` (default `claude-opus-5-5`).
-- **Summaries are hidden on the site until `SHOW_PLAIN_SUMMARIES="on"`.** The plan calls for checking a sample of 30 against the bill text for accuracy and neutral wording first. Until then bill pages show the Congressional Research Service summary, as before.
+- **Summaries are hidden on the site until `SHOW_PLAIN_SUMMARIES="on"`.** A sample of 29 was checked against the bill texts in December 2026: with a single request, 1 had a factual error and 14 had minor issues; the second reading was added because of that. Check a sample again after changing the prompt or the model. Until then bill pages show the Congressional Research Service summary, as before.
+
+## Deploying
+
+The app runs on one small server: the site, Postgres, the downloaded source files and the scheduled jobs together. `deploy/` has what a fresh Ubuntu 24.04 server needs (2 vCPUs, 4 GB of memory and 40 GB of disk is enough).
+
+1. Point the domain's DNS at the server, then on the server, as root: `DOMAIN=example.org bash setup.sh` (copy `deploy/setup.sh` up first, or clone the repo). It installs Node, pnpm, Docker and Caddy, clones the app to `/srv/congress-app` under a `congress` user, writes `.env` with a new database password, starts Postgres, and installs the services and timers.
+2. Fill in the rest of `/srv/congress-app/.env`: `INGEST_USER_AGENT`, `SMTP_URL`, `MAIL_FROM`, and `ANTHROPIC_API_KEY` with `SHOW_PLAIN_SUMMARIES` if summaries are wanted.
+3. Bring the data over from the machine that loaded it, which is much quicker than loading it again:
+   - there: `docker compose exec -T db pg_dump -U congress -Fc congress > congress.dump`, then copy `congress.dump` and `data/raw/` to the server (`rsync -a`);
+   - on the server: `docker compose exec -T db pg_restore -U congress -d congress --no-owner < congress.dump`.
+4. As the `congress` user: `bash deploy/release.sh`. It pulls the code, applies migrations, builds, and restarts the site. Run it again for every later release. The first time, also run `sudo systemctl enable --now congress-web` as root.
+
+What runs by itself afterwards: `congress-ingest.timer` loads new data daily at 09:00 UTC and then writes summaries for new bills; `congress-digest.timer` sends the weekly email on Mondays at 14:00 UTC; `congress-backup.timer` dumps the database nightly to `data/backups/` and keeps seven. Copy those backups somewhere off the server. `journalctl -u congress-ingest` shows a job's output.
 
 ## Weekly digest by email
 

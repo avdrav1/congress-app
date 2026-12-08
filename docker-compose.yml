@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: congress
-      POSTGRES_PASSWORD: congress
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-congress}
       POSTGRES_DB: congress
     ports:
       - "127.0.0.1:5433:5432"

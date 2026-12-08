@@ -3,7 +3,7 @@
  * become law, newest activity first, skipping any whose latest text already
  * has one.
  *
- *   pnpm summarize [--limit N] [--bill 119-hr-1] [--congress N] [--max-chars N] [--dry-run]
+ *   pnpm summarize [--limit N] [--bill 119-hr-1] [--congress N] [--max-chars N] [--check-over N] [--workers N] [--redo] [--dry-run]
  *
  * Needs Anthropic credentials (ANTHROPIC_API_KEY, or an `ant auth login` profile).
  */
@@ -12,7 +12,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { currentCongress } from "../lib/congress";
 import { db } from "../lib/db";
 import { billLabel } from "../lib/format";
-import { SUMMARY_MODEL, SummaryDeclined, summarizeBill } from "../lib/summarize";
+import { CHECK_OVER_CHARS, SUMMARY_MODEL, SummaryDeclined, summarizeBill, usage } from "../lib/summarize";
 import { billText } from "../ingest/parsers/billtext";
 import { fetchRaw, sha256 } from "../ingest/raw";
 
@@ -33,9 +33,14 @@ async function main() {
   const limit = Number(flag("limit") ?? 20);
   // About 100,000 tokens. Longer texts are skipped and listed, never cut short.
   const maxChars = Number(flag("max-chars") ?? 400_000);
+  // Texts longer than this are read a second time to check the draft; 0 checks every bill.
+  const checkOver = Number(flag("check-over") ?? CHECK_OVER_CHARS);
+  const workers = Number(flag("workers") ?? 1);
   const congress = Number(flag("congress") ?? currentCongress());
   const only = flag("bill");
   const dryRun = process.argv.includes("--dry-run");
+  // Write again for bills that already have a summary of their latest text, after a change to the prompt.
+  const redo = process.argv.includes("--redo");
   if (![limit, maxChars, congress].every((n) => Number.isInteger(n) && n > 0)) {
     console.error("Usage: pnpm summarize [--limit N] [--bill ID] [--congress N] [--max-chars N] [--dry-run]");
     process.exit(2);
@@ -55,33 +60,35 @@ async function main() {
   });
   const todo = bills
     .map((b) => ({ bill: b, version: latestVersion(b.versions) }))
-    .filter((x) => x.version && (only || x.bill.plain?.textUrl !== x.version.url))
+    .filter((x) => x.version && (only || (redo ? !!x.bill.plain : x.bill.plain?.textUrl !== x.version.url)))
     .slice(0, limit);
   console.log(`${todo.length} bill(s) to summarize with ${SUMMARY_MODEL}${dryRun ? " (dry run)" : ""}`);
 
   const client = dryRun ? null : new Anthropic();
-  const stats = { written: 0, tooLong: 0, noText: 0, declined: 0, failed: 0 };
-  for (const { bill, version } of todo) {
+  const stats = { written: 0, checked: 0, corrected: 0, tooLong: 0, noText: 0, declined: 0, failed: 0 };
+  const one = async ({ bill, version }: (typeof todo)[number]) => {
     const label = billLabel(bill.type, bill.number);
     const v = version!;
     const raw = await fetchRaw(db, "billtext", v.url.split("/").pop()!, v.url, { preferStored: true });
     if (!raw) {
       stats.noText++;
       console.log(`  ${label}: text not found at ${v.url}`);
-      continue;
+      return;
     }
     const text = billText((await raw.read()).toString("utf8"));
     if (text.length > maxChars) {
       stats.tooLong++;
       console.log(`  ${label}: skipped, ${text.length.toLocaleString()} characters is over the ${maxChars.toLocaleString()} limit`);
-      continue;
+      return;
     }
     if (!client) {
       console.log(`  ${label}: would summarize "${v.type}", ${text.length.toLocaleString()} characters`);
-      continue;
+      return;
     }
     try {
-      const summary = await summarizeBill(client, { label, title: bill.title, versionType: v.type, text });
+      const { checked, corrected, ...summary } = await summarizeBill(client, { label, title: bill.title, versionType: v.type, text }, checkOver);
+      if (checked) stats.checked++;
+      if (corrected) stats.corrected++;
       const data = {
         ...summary,
         versionType: v.type,
@@ -93,7 +100,7 @@ async function main() {
       };
       await db.billSummary.upsert({ where: { billId: bill.id }, create: { billId: bill.id, ...data }, update: data });
       stats.written++;
-      console.log(`  ${label}: ${summary.headline}`);
+      console.log(`  ${label}${corrected ? " (corrected on second reading)" : ""}: ${summary.headline}`);
     } catch (err) {
       if (err instanceof Anthropic.AuthenticationError) {
         throw new Error("Anthropic credentials were rejected. Set ANTHROPIC_API_KEY in .env, or run `ant auth login`.");
@@ -108,8 +115,11 @@ async function main() {
         console.log(`  ${label}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-  }
-  console.log(JSON.stringify(stats));
+  };
+  // A few at a time: each worker takes the next bill until none are left.
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(workers, todo.length) }, async () => { while (next < todo.length) await one(todo[next++]); }));
+  console.log(JSON.stringify({ ...stats, tokens: usage }));
   await db.$disconnect();
   process.exit(stats.failed ? 1 : 0);
 }

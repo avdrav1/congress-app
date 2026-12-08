@@ -1,0 +1,15 @@
+[Unit]
+Description=Your Congress website
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=congress
+WorkingDirectory=/srv/congress-app
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/pnpm next start -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
