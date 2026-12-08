@@ -8,6 +8,8 @@ import { getMemberSaid } from "@/lib/queries";
 
 const validId = (id: string) => /^[A-Z]\d{6}$/.test(id);
 const number = (n: number) => n.toLocaleString("en-US");
+/** Rules for taking up several bills have titles a paragraph long. */
+const clip = (text: string, max = 140) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
 export async function generateMetadata({ params }: PageProps<"/members/[id]/said">): Promise<Metadata> {
   const { id } = await params;
@@ -84,7 +86,7 @@ async function MemberSaid({ params }: { params: Promise<{ id: string }> }) {
                   key={e.bill.id}
                   heading={
                     <>
-                      <Link href={`/bills/${e.bill.id}`}>{e.bill.title}</Link> <span className="label">{billLabel(e.bill.type, e.bill.number)}</span>
+                      <Link href={`/bills/${e.bill.id}`}>{clip(e.bill.title)}</Link> <span className="label">{billLabel(e.bill.type, e.bill.number)}</span>
                     </>
                   }
                   remarks={e.remarks}

@@ -63,6 +63,8 @@ model Member {
   tradeReports  TradeReport[]
   trades        StockTrade[]
   remarks       Remark[]
+  hearings      HearingMember[]
+  hearingTurns  HearingTurn[]
 
   @@index([state, chamber, inOffice])
   @@index([state, district, inOffice])
@@ -580,4 +582,62 @@ model RemarkBill {
 
   @@id([remarkId, billId])
   @@index([billId])
+}
+
+/// A committee hearing whose transcript the Government Publishing Office has
+/// printed. Transcripts appear weeks or months after the hearing.
+model Hearing {
+  /// GovInfo's package id, e.g. "CHRG-119hhrg60816".
+  id             String    @id
+  congressNumber Int
+  /// HOUSE, SENATE or JOINT.
+  chamber        String
+  title          String
+  heldDate       DateTime? @db.Date
+  committeeCode  String?
+  committeeName  String?
+  /// Witnesses as the record lists them: name, title and organization in one line.
+  witnesses      String[]
+  /// Whether the transcript has a line listing the members present.
+  listsPresent   Boolean
+  /// Words spoken, over every turn.
+  words          Int
+  url            String
+
+  turns   HearingTurn[]
+  members HearingMember[]
+
+  @@index([congressNumber, heldDate])
+}
+
+/// A member at a hearing: listed as present, or speaking in the transcript, or both.
+model HearingMember {
+  hearingId String
+  hearing   Hearing @relation(fields: [hearingId], references: [id], onDelete: Cascade)
+  memberId  String
+  member    Member  @relation(fields: [memberId], references: [bioguideId], onDelete: Cascade)
+  /// Named on the transcript's "Present:" line. False when there is no such line.
+  present   Boolean
+  turns     Int
+  words     Int
+
+  @@id([hearingId, memberId])
+  @@index([memberId])
+}
+
+/// One turn in a hearing transcript: everything one person said before the next spoke.
+model HearingTurn {
+  id        Int     @id @default(autoincrement())
+  hearingId String
+  hearing   Hearing @relation(fields: [hearingId], references: [id], onDelete: Cascade)
+  seq       Int
+  /// The speaker as printed: "Senator Daines", "Mr. Boyse", "The Chairman".
+  speaker   String
+  /// Set only when the speaker is, without doubt, one member.
+  memberId  String?
+  member    Member? @relation(fields: [memberId], references: [bioguideId], onDelete: SetNull)
+  body      String
+
+  @@unique([hearingId, seq])
+  @@index([memberId])
 }

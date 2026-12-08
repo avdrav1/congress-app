@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { billNamer, excerptOf, parseCrecDay, parseCrecSitemap, parseTurns, remarkFrom } from "../src/ingest/parsers/crec";
+import { parseHearingRecord, parseHearingSitemap, parseTranscript } from "../src/ingest/parsers/hearings";
 import { billPartners, minShared, voteLists } from "../src/lib/works-with";
 
 describe("voting the same way", () => {
@@ -203,5 +204,105 @@ Mr. Murphy. ${filler}
     const out = excerptOf(text);
     expect(out.startsWith("I thank Mr. Smith and the U.S. Senate for H.R. 1. Word")).toBe(true);
     expect(out).not.toContain("left out");
+  });
+});
+
+describe("committee hearings", () => {
+  it("lists one Congress's hearings from a sitemap", () => {
+    const xml = `<url><loc>https://www.govinfo.gov/app/details/CHRG-119hhrg60816</loc></url><url><loc>https://www.govinfo.gov/app/details/CHRG-118shrg5</loc></url><url><loc>https://www.govinfo.gov/app/details/CHRG-119jhrg7</loc></url>`;
+    expect(parseHearingSitemap(xml, 119)).toEqual(["CHRG-119hhrg60816", "CHRG-119jhrg7"]);
+  });
+
+  const mods = `<mods><titleInfo><title>THE FUTURE OF U.S. BLACK SEA STRATEGY &amp; MORE</title></titleInfo>
+    <recordInfo><recordIdentifier source="DGPO">CHRG-119shrg62961</recordIdentifier></recordInfo>
+    <extension><docClass>SHRG</docClass><heldDate>2025-09-30</heldDate></extension>
+    <extension>
+      <congCommittee authorityId="ssfr00" chamber="S" congress="119" type="S"><name type="authority-standard">Committee on Foreign Relations</name></congCommittee>
+      <congMember bioGuideId="D000618" chamber="S" congress="119" party="R" role="COMMMEMBER" state="MT"><name type="parsed">STEVE DAINES of Montana</name><name type="authority-lnf">Daines, Steve</name></congMember>
+      <congMember bioGuideId="M001169" chamber="S" congress="119" party="D" role="COMMMEMBER" state="CT"><name type="authority-lnf">Murphy, Christopher</name></congMember>
+      <congMember bioGuideId="S000001" chamber="S" congress="119" role="COMMMEMBER" state="FL"><name type="authority-lnf">Scott, Rick</name></congMember>
+      <congMember bioGuideId="S000002" chamber="S" congress="119" role="COMMMEMBER" state="SC"><name type="authority-lnf">Scott, Tim</name></congMember>
+      <congMember chamber="S" congress="119" role="COMMMEMBER" state="UT"><name type="authority-lnf">Curtis, John</name></congMember>
+      <witness>Boyse, Matthew, Senior Fellow, Hudson Institute, Washington, DC</witness>
+      <witness>Statement of Dr. Jane Murphy, Director, Example Center</witness>
+      <witness>Accompanied by: Someone Else</witness>
+    </extension></mods>`;
+
+  it("reads a hearing's record", () => {
+    const rec = parseHearingRecord(mods)!;
+    expect(rec).toMatchObject({
+      id: "CHRG-119shrg62961",
+      title: "THE FUTURE OF U.S. BLACK SEA STRATEGY & MORE",
+      chamber: "SENATE",
+      committeeCode: "ssfr00",
+      committeeName: "Committee on Foreign Relations",
+      witnesses: ["Boyse, Matthew, Senior Fellow, Hudson Institute, Washington, DC", "Dr. Jane Murphy, Director, Example Center"],
+    });
+    expect(rec.heldDate).toEqual(new Date("2025-09-30T00:00:00Z"));
+    expect(rec.roster.map((m) => m.bioguideId)).toEqual(["D000618", "M001169", "S000001", "S000002"]);
+    expect(rec.roster[0]).toEqual({ bioguideId: "D000618", surname: "Daines", state: "MT" });
+  });
+
+  const transcript = `<html><body><pre>
+                            C O N T E N T S
+
+    Prepared statement...........................................     6
+
+                               U.S. Senate,
+    The subcommittee met, pursuant to notice, at 2:50 p.m., in 
+room SD-419, Hon. Steve Daines, chairman of the subcommittee, presiding.
+    Present: Senators Daines, Scott of Florida, Curtis, and Murphy.
+
+            OPENING STATEMENT OF HON. STEVE DAINES
+
+    Senator Daines. The hearing will come to order.
+    First, I want to thank our witnesses.
+    Mr. Boyse. Thank you, Chairman. My statement is short.
+    [The prepared statement of Mr. Boyse follows:]
+
+                Prepared Statement of Matthew Boyse
+
+    This paragraph was printed into the record and was not spoken.
+
+    Senator Murphy. Thank you. Dr. Murphy, what is your view?
+    Dr. Murphy. I agree with Mr. Boyse.
+    The Chairman. Senator Scott.
+    Senator Scott. A brief question.
+    Senator Scott of South Carolina. And one from me.
+    Mr. Curtis. I am not on the roster this parser was given.
+    [Whereupon, at 4:00 p.m., the hearing was adjourned.]
+
+    Senator Daines. This is in the appendix and is not read.
+</pre></body></html>`;
+
+  it("splits a transcript into turns and attributes only what is certain", () => {
+    const rec = parseHearingRecord(mods)!;
+    const t = parseTranscript(transcript, rec.roster, rec.witnesses);
+    expect(t.listsPresent).toBe(true);
+    expect(t.presiding).toBe("D000618");
+    expect(t.present).toEqual(["D000618", "S000001", "M001169"]);
+    expect(t.presentNames).toEqual([{ name: "Daines" }, { name: "Scott", state: "Florida" }, { name: "Curtis" }, { name: "Murphy" }]);
+    expect(t.turns.map((x) => [x.speaker, x.memberId])).toEqual([
+      ["Senator Daines", "D000618"],
+      ["Mr. Boyse", null],
+      ["Senator Murphy", "M001169"],
+      // A witness shares the senator's family name, so "Dr. Murphy" is not attributed.
+      ["Dr. Murphy", null],
+      ["The Chairman", "D000618"],
+      // Two Scotts sit on the committee: without a state the name is not attributed.
+      ["Senator Scott", null],
+      ["Senator Scott of South Carolina", "S000002"],
+      ["Mr. Curtis", null],
+    ]);
+    expect(t.turns[0].text).toBe("The hearing will come to order. First, I want to thank our witnesses.");
+    expect(t.turns[1].text).toBe("Thank you, Chairman. My statement is short.");
+    expect(t.turns.some((x) => x.text.includes("printed into the record") || x.text.includes("appendix"))).toBe(false);
+  });
+
+  it("attributes a member the transcript lists as present once they are added to the roster", () => {
+    const rec = parseHearingRecord(mods)!;
+    const t = parseTranscript(transcript, [...rec.roster, { bioguideId: "C000001", surname: "Curtis", state: "UT" }], rec.witnesses);
+    expect(t.turns.find((x) => x.speaker === "Mr. Curtis")!.memberId).toBe("C000001");
+    expect(t.present).toContain("C000001");
   });
 });

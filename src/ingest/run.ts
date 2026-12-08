@@ -4,7 +4,7 @@
  *   pnpm ingest <job> [--congress N] [--reparse] [--offline]
  *
  * Jobs: members, committees, bills, bill-texts, omnibus, house-votes, senate-votes, zip-districts,
- * campaign-money, house-trades, floor-remarks, all, and all-bill-texts and lobbying, which take hours and are only run by name.
+ * campaign-money, house-trades, floor-remarks, hearings, all, and all-bill-texts and lobbying, which take hours and are only run by name.
  * `all` runs them in dependency order. The Congress defaults to the one
  * sitting today, so the same command keeps working after a new Congress starts.
  */
@@ -16,6 +16,7 @@ import { billsJob } from "./jobs/bills";
 import { campaignMoneyJob } from "./jobs/campaign-money";
 import { committeesJob } from "./jobs/committees";
 import { floorRemarksJob } from "./jobs/floor-remarks";
+import { hearingsJob } from "./jobs/hearings";
 import { houseTradesJob } from "./jobs/house-trades";
 import { lobbyingJob } from "./jobs/lobbying";
 import { membersJob } from "./jobs/members";
@@ -38,9 +39,10 @@ const JOBS: Record<string, Job> = {
   "house-trades": houseTradesJob,
   lobbying: lobbyingJob,
   "floor-remarks": floorRemarksJob,
+  hearings: hearingsJob,
 };
 // Bill texts come near the end: thousands of small files that only the omnibus job waits on.
-const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "campaign-money", "house-trades", "floor-remarks", "bill-texts", "omnibus"];
+const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "campaign-money", "house-trades", "floor-remarks", "hearings", "bill-texts", "omnibus"];
 
 function usage(): never {
   console.error(`Usage: pnpm ingest <${[...ORDER, "all", "all-bill-texts", "lobbying"].join("|")}> [--congress N] [--reparse] [--offline]`);

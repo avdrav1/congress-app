@@ -813,3 +813,129 @@ export async function countBillSaid(billId: string): Promise<number> {
   const rows = await db.remark.findMany({ where: { bills: { some: { billId } } }, distinct: ["memberId"], select: { memberId: true } });
   return rows.length;
 }
+
+export interface HearingHit {
+  hearingId: string;
+  seq: number;
+  speaker: string;
+  memberId: string | null;
+  memberName: string | null;
+  title: string;
+  heldDate: Date | null;
+  committeeName: string | null;
+  snippet: string;
+}
+
+/**
+ * Searches what was said at hearings. `who` set to "members" keeps only turns
+ * attributed to a member; `hearingId` keeps the search to one hearing.
+ */
+export async function searchHearings(query: string, who: "all" | "members", hearingId: string | null): Promise<HearingHit[]> {
+  "use cache";
+  cacheLife("hours");
+  const q = query.trim().slice(0, 200);
+  if (!q) return [];
+  return db.$queryRaw<HearingHit[]>`
+    with q as (select websearch_to_tsquery('english', ${q}) as query),
+    hits as (
+      select t.id, t."hearingId", t.seq, t.speaker, t."memberId", t.body,
+             ts_rank(to_tsvector('english', left(t.body, 200000)), q.query) as rank
+        from "HearingTurn" t, q
+       where to_tsvector('english', left(t.body, 200000)) @@ q.query
+         and (${hearingId}::text is null or t."hearingId" = ${hearingId})
+         and (${who} = 'all' or t."memberId" is not null)
+       order by rank desc, t.id
+       limit 40)
+    select h."hearingId", h.seq, h.speaker, h."memberId", m."fullName" as "memberName",
+           g.title, g."heldDate", g."committeeName",
+           ts_headline('english', left(h.body, 40000), q.query, 'MaxWords=45, MinWords=20, MaxFragments=1, StartSel=«, StopSel=»') as snippet
+      from hits h join "Hearing" g on g.id = h."hearingId" left join "Member" m on m."bioguideId" = h."memberId", q
+     order by h.rank desc, g."heldDate" desc nulls last, h.seq`;
+}
+
+const hearingRow = { id: true, title: true, heldDate: true, chamber: true, committeeName: true, witnesses: true, words: true } as const;
+
+/** Hearings whose title, committee or witness list has the words searched for. */
+export async function searchHearingList(query: string) {
+  "use cache";
+  cacheLife("hours");
+  const q = query.trim().slice(0, 200);
+  if (!q) return [];
+  const ids = await db.$queryRaw<{ id: string }[]>`
+    select g.id from "Hearing" g, websearch_to_tsquery('english', ${q}) query
+     where to_tsvector('english', g.title || ' ' || coalesce(g."committeeName", '') || ' ' || array_to_string(g.witnesses, ' ')) @@ query
+     order by g."heldDate" desc nulls last limit 15`;
+  const rows = await db.hearing.findMany({ where: { id: { in: ids.map((r) => r.id) } }, select: hearingRow });
+  return ids.flatMap((r) => rows.filter((h) => h.id === r.id));
+}
+
+/** The hearings loaded: how many, the dates they span, and the latest. */
+export async function getHearings() {
+  "use cache";
+  cacheLife("hours");
+  const congress = currentCongress();
+  const [count, span, latest] = await Promise.all([
+    db.hearing.count({ where: { congressNumber: congress } }),
+    db.hearing.aggregate({ where: { congressNumber: congress }, _min: { heldDate: true }, _max: { heldDate: true } }),
+    db.hearing.findMany({ where: { congressNumber: congress }, orderBy: [{ heldDate: { sort: "desc", nulls: "last" } }, { id: "asc" }], take: 30, select: hearingRow }),
+  ]);
+  return { congress, count, from: span._min.heldDate, to: span._max.heldDate, latest };
+}
+
+/** One hearing: who was listed as present, who spoke and how much, and the witnesses. */
+export async function getHearing(id: string) {
+  "use cache";
+  cacheLife("hours");
+  const hearing = await db.hearing.findUnique({ where: { id }, select: { ...hearingRow, listsPresent: true, url: true, congressNumber: true } });
+  if (!hearing) return null;
+  const [members, others] = await Promise.all([
+    db.hearingMember.findMany({
+      where: { hearingId: id },
+      orderBy: [{ words: "desc" }, { memberId: "asc" }],
+      select: { present: true, turns: true, words: true, member: { select: memberCard } },
+    }),
+    db.$queryRaw<{ speaker: string; turns: number; words: number }[]>`
+      select speaker, count(*)::int as turns, sum(array_length(regexp_split_to_array(trim(body), '\\s+'), 1))::int as words
+        from "HearingTurn" where "hearingId" = ${id} and "memberId" is null
+       group by 1 order by 3 desc limit 40`,
+  ]);
+  return { hearing, members, others };
+}
+
+/** One turn of a hearing with the turns either side of it. */
+export async function getHearingPassage(id: string, seq: number) {
+  "use cache";
+  cacheLife("hours");
+  return db.hearingTurn.findMany({
+    where: { hearingId: id, seq: { gte: seq - 2, lte: seq + 2 } },
+    orderBy: { seq: "asc" },
+    select: { seq: true, speaker: true, body: true, member: { select: { bioguideId: true, fullName: true } } },
+  });
+}
+
+/** The hearings a member was listed at or spoke in, latest first. */
+export async function getMemberHearings(id: string) {
+  "use cache";
+  cacheLife("hours");
+  const member = await db.member.findUnique({ where: { bioguideId: id }, select: memberCard });
+  if (!member) return null;
+  const congress = currentCongress();
+  const [rows, loaded] = await Promise.all([
+    db.hearingMember.findMany({
+      where: { memberId: id, hearing: { congressNumber: congress } },
+      orderBy: [{ hearing: { heldDate: { sort: "desc", nulls: "last" } } }, { hearingId: "asc" }],
+      select: { present: true, turns: true, words: true, hearing: { select: { ...hearingRow, listsPresent: true } } },
+    }),
+    db.hearing.aggregate({ where: { congressNumber: congress }, _max: { heldDate: true }, _count: true }),
+  ]);
+  return {
+    member,
+    congress,
+    rows: rows.slice(0, 120),
+    count: rows.length,
+    spokeIn: rows.filter((r) => r.turns > 0).length,
+    words: rows.reduce((n, r) => n + r.words, 0),
+    loadedTo: loaded._max.heldDate,
+    loadedCount: loaded._count,
+  };
+}

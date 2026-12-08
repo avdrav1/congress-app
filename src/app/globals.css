@@ -280,3 +280,12 @@ tbody th[scope="row"] .meta { display: block; margin-top: var(--space-2xs); }
 @media (max-width: 760px) {
   .said__words, .said__votes { grid-column: 1 / -1; }
 }
+
+/* Phase 4: hearing search */
+.check { display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; color: var(--color-ink); font-size: var(--text-md); }
+.check input { width: 1.1rem; height: 1.1rem; accent-color: var(--color-ink); }
+.passage { display: grid; gap: var(--space-lg); max-width: 70ch; }
+.passage__turn { padding-left: var(--space-lg); border-left: var(--rule-hair) solid var(--color-rule-2); color: var(--color-ink-2); }
+.passage__turn--at { border-left: var(--rule-heavy) solid var(--color-ink); color: var(--color-ink); }
+.passage__turn h3 { margin-bottom: var(--space-2xs); color: var(--color-ink); }
+.passage__turn p { margin: 0; line-height: 1.55; }

@@ -72,7 +72,7 @@ Status: built. Money is grouped by the kind of organization behind a PAC, since 
 - Wording must describe timing only and never imply causation.
 
 ### Phase 4: member accountability (ideas 7, 8, 6)
-Status: two parts are built. Each member has a page of who signs on to bills with them and who votes the same way, shown as lists and counts and not as a drawn network. Said versus voted shows a passage from the member's remarks in the Congressional Record beside their votes on the same bill, with no label on whether they agree; it covers floor remarks only, not press statements or hearings. Hearing search is not started.
+Status: built. Each member has a page of who signs on to bills with them and who votes the same way, shown as lists and counts and not as a drawn network. Said versus voted shows a passage from the member's remarks in the Congressional Record beside their votes on the same bill, with no label on whether they agree; it covers floor remarks only, not press statements or hearings. Hearing search covers printed transcripts only: what was said, who the record lists as witnesses, which members the transcript lists as present and how much each spoke. Transcripts are printed weeks or months after a hearing, and many have no list of who was present, so it is not an attendance record.
 
 - Alliance network from cosponsorship and votes.
 - Hearing search: transcripts, attendance, questions, witness affiliations.
