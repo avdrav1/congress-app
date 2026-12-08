@@ -196,6 +196,11 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
                 <Link href={`/bills/${bill.id}/changes`}>See what changed between versions</Link>
               </p>
             )}
+            {bill.lawNumber && (
+              <p className="source label">
+                <Link href={`/bills/${bill.id}/after`}>What happened after it became law</Link>
+              </p>
+            )}
             {speakers > 0 && (
               <p className="source label">
                 <Link href={`/bills/${bill.id}/said`}>

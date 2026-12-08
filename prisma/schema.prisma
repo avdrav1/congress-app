@@ -123,18 +123,21 @@ model Bill {
   /// sha256 of the source XML, so unchanged bills are skipped on re-ingest.
   sourceHash       String
 
-  versions   BillVersion[]
-  actions    BillAction[]
-  cosponsors Cosponsorship[]
-  amendments Amendment[]
-  committees BillCommittee[]
-  votes      Vote[]
-  plain      BillSummary?
-  texts      BillText[]
-  provisions Provision[]
-  foundIn    ProvisionMatch[]
-  lobbying   LobbyingBill[]
-  remarks    RemarkBill[]
+  versions     BillVersion[]
+  actions      BillAction[]
+  cosponsors   Cosponsorship[]
+  amendments   Amendment[]
+  committees   BillCommittee[]
+  votes        Vote[]
+  plain        BillSummary?
+  texts        BillText[]
+  provisions   Provision[]
+  foundIn      ProvisionMatch[]
+  lobbying     LobbyingBill[]
+  remarks      RemarkBill[]
+  regulations  RegulationLaw[]
+  spending     LawSpending[]
+  spendingRead LawSpendingRead?
 
   @@unique([congressNumber, type, number])
   @@index([sponsorId])
@@ -640,4 +643,60 @@ model HearingTurn {
 
   @@unique([hearingId, seq])
   @@index([memberId])
+}
+
+/// A rule or proposed rule in the Federal Register that cites a law by its
+/// public law number.
+model Regulation {
+  /// The Federal Register's document number, e.g. "2026-22944".
+  id          String   @id
+  /// "Rule" or "Proposed Rule".
+  type        String
+  title       String
+  abstract    String?
+  agencies    String[]
+  publishedAt DateTime @db.Date
+  url         String
+
+  laws RegulationLaw[]
+
+  @@index([publishedAt])
+}
+
+model RegulationLaw {
+  regulationId String
+  regulation   Regulation @relation(fields: [regulationId], references: [id], onDelete: Cascade)
+  billId       String
+  bill         Bill       @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@id([regulationId, billId])
+  @@index([billId])
+}
+
+/// Money awarded under one law in one congressional district, for the laws
+/// whose spending the Treasury tracks separately.
+model LawSpending {
+  id        Int     @id @default(autoincrement())
+  billId    String
+  bill      Bill    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// Two-letter state or territory; null for awards with no place recorded.
+  state     String?
+  /// District number, 0 for at-large seats and delegates; null when the award is not placed in one district.
+  district  Int?
+  /// Whole dollars committed in awards (contracts, grants, loans and direct payments).
+  obligated BigInt
+  /// Whole dollars paid out so far.
+  outlays   BigInt
+
+  @@index([billId])
+  @@index([state, district])
+}
+
+/// When spending under a law was last read, and under which tracking codes.
+model LawSpendingRead {
+  billId String   @id
+  bill   Bill     @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// The Treasury's codes for this law, e.g. ["Z", "1"].
+  codes  String[]
+  readAt DateTime
 }

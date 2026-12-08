@@ -8,6 +8,7 @@ import { db } from "./db";
 import { addDays, latestWeek, loadDigest, movedBills, parseWeek, weekKey } from "./digest";
 import { buildFunnel, LAWMAKING_TYPES, STAGE_CODES, type BillForFunnel } from "./funnel";
 import { areasFor } from "./issues";
+import { enactedDates } from "./laws";
 import { actionNamesCommittee, buildTimeline, countNear, giverKind, type GiverKind } from "./money";
 import { amendmentAgreed, decodeLines, orderVersions, redline } from "./redline";
 import { washingtonDay } from "./time";
@@ -938,4 +939,94 @@ export async function getMemberHearings(id: string) {
     loadedTo: loaded._max.heldDate,
     loadedCount: loaded._count,
   };
+}
+
+const enactedRow = { id: true, type: true, number: true, title: true, lawNumber: true, latestActionDate: true, congressNumber: true } as const;
+
+/** What happened after a bill became law: rules that cite it, and spending tracked under it by district. */
+export async function getLawAfter(billId: string) {
+  "use cache";
+  cacheLife("hours");
+  const bill = await db.bill.findUnique({ where: { id: billId }, select: { ...enactedRow, lawType: true } });
+  if (!bill || !bill.lawNumber) return null;
+  const [rules, ruleTypes, read, total, districts, top] = await Promise.all([
+    db.regulation.findMany({
+      where: { laws: { some: { billId } } },
+      orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
+      take: 60,
+      select: { id: true, type: true, title: true, agencies: true, publishedAt: true, url: true },
+    }),
+    db.regulation.groupBy({ by: ["type"], where: { laws: { some: { billId } } }, _count: true }),
+    db.lawSpendingRead.findUnique({ where: { billId } }),
+    db.lawSpending.aggregate({ where: { billId }, _sum: { obligated: true, outlays: true } }),
+    db.lawSpending.count({ where: { billId, district: { not: null } } }),
+    db.lawSpending.findMany({ where: { billId, district: { not: null } }, orderBy: { obligated: "desc" }, take: 20 }),
+  ]);
+  const unplaced = await db.lawSpending.aggregate({ where: { billId, district: null }, _sum: { obligated: true } });
+  const enacted = (await enactedDates(db, [billId])).get(billId) ?? null;
+  return {
+    bill,
+    enacted,
+    rules,
+    finalRules: ruleTypes.find((t) => t.type === "Rule")?._count ?? 0,
+    proposedRules: ruleTypes.find((t) => t.type === "Proposed Rule")?._count ?? 0,
+    spending: read
+      ? {
+          readAt: read.readAt,
+          obligated: Number(total._sum.obligated ?? 0),
+          outlays: Number(total._sum.outlays ?? 0),
+          unplaced: Number(unplaced._sum.obligated ?? 0),
+          districts,
+          top: top.map((r) => ({ state: r.state!, district: r.district!, obligated: Number(r.obligated), outlays: Number(r.outlays) })),
+        }
+      : null,
+  };
+}
+
+/** Spending under one law in one district. */
+export async function getLawSpendingIn(billId: string, state: string, district: number) {
+  "use cache";
+  cacheLife("hours");
+  const row = await db.lawSpending.findFirst({ where: { billId, state, district } });
+  return row ? { obligated: Number(row.obligated), outlays: Number(row.outlays) } : null;
+}
+
+/** Laws with something to show after passage: tracked spending (any Congress) and rules that cite them (this Congress). */
+export async function getLawsAfter() {
+  "use cache";
+  cacheLife("hours");
+  const congress = currentCongress();
+  const [tracked, sums, cited] = await Promise.all([
+    db.lawSpendingRead.findMany({ select: { readAt: true, bill: { select: enactedRow } } }),
+    db.lawSpending.groupBy({ by: ["billId"], _sum: { obligated: true, outlays: true } }),
+    db.$queryRaw<{ billId: string; rules: number; latest: Date }[]>`
+      select l."billId", count(*)::int as rules, max(r."publishedAt") as latest
+        from "RegulationLaw" l join "Regulation" r on r.id = l."regulationId" join "Bill" b on b.id = l."billId"
+       where b."congressNumber" = ${congress}
+       group by 1 order by 2 desc`,
+  ]);
+  const citedBills = await db.bill.findMany({ where: { id: { in: cited.map((c) => c.billId) } }, select: enactedRow });
+  const sumOf = new Map(sums.map((s) => [s.billId, s._sum]));
+  const enacted = await enactedDates(db, [...tracked.map((t) => t.bill.id), ...citedBills.map((b) => b.id)]);
+  const when = (b: { id: string; latestActionDate: Date | null }) => enacted.get(b.id) ?? b.latestActionDate;
+  return {
+    congress,
+    spending: tracked
+      .map((t) => ({ bill: t.bill, enacted: when(t.bill), obligated: Number(sumOf.get(t.bill.id)?.obligated ?? 0), outlays: Number(sumOf.get(t.bill.id)?.outlays ?? 0) }))
+      .filter((t) => t.obligated !== 0 || t.outlays !== 0)
+      .sort((a, b) => b.obligated - a.obligated),
+    readAt: tracked.reduce<Date | null>((latest, t) => (!latest || t.readAt > latest ? t.readAt : latest), null),
+    cited: cited.flatMap((c) => {
+      const bill = citedBills.find((b) => b.id === c.billId);
+      return bill ? [{ bill, enacted: when(bill), rules: c.rules, latest: c.latest }] : [];
+    }),
+  };
+}
+
+/** Spending in one district under every tracked law, largest first. */
+export async function getDistrictSpending(state: string, district: number) {
+  "use cache";
+  cacheLife("hours");
+  const rows = await db.lawSpending.findMany({ where: { state, district }, orderBy: { obligated: "desc" }, select: { obligated: true, outlays: true, bill: { select: enactedRow } } });
+  return rows.map((r) => ({ bill: r.bill, obligated: Number(r.obligated), outlays: Number(r.outlays) }));
 }

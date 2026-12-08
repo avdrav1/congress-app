@@ -26,6 +26,8 @@ export interface FetchOptions {
   headers?: Record<string, string>;
   /** A longer gap between requests to this host, for sources with a strict limit. */
   minIntervalMs?: number;
+  /** A JSON body, sent with POST, for sources that take their query that way. */
+  json?: unknown;
 }
 
 async function throttle(host: string, interval = MIN_INTERVAL_MS): Promise<void> {
@@ -43,6 +45,8 @@ export async function fetchPolite(url: string, opts: FetchOptions = {}): Promise
     ...opts.headers,
   };
   if (opts.accept) headers.Accept = opts.accept;
+  const body = opts.json === undefined ? undefined : JSON.stringify(opts.json);
+  if (body) headers["Content-Type"] = "application/json";
   if (opts.etag) headers["If-None-Match"] = opts.etag;
   if (opts.lastModified) headers["If-Modified-Since"] = opts.lastModified;
 
@@ -50,7 +54,7 @@ export async function fetchPolite(url: string, opts: FetchOptions = {}): Promise
   for (let attempt = 0; attempt <= retries; attempt++) {
     await throttle(host, opts.minIntervalMs);
     try {
-      const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
+      const res = await fetch(url, { method: body ? "POST" : "GET", body, headers, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
       const meta = { etag: res.headers.get("etag"), lastModified: res.headers.get("last-modified") };
       if (res.status === 304 || res.status === 404) {
         return { status: res.status, body: null, ...meta };

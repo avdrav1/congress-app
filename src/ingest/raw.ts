@@ -38,6 +38,8 @@ export interface FetchRawOptions {
   accept?: string;
   headers?: Record<string, string>;
   minIntervalMs?: number;
+  /** A JSON body, sent with POST. */
+  json?: unknown;
   /** Return false to reject a response that is not the real document (soft 404s). */
   validate?: (body: Buffer) => boolean;
 }
@@ -85,6 +87,7 @@ export async function fetchRaw(
     accept: opts.accept,
     headers: opts.headers,
     minIntervalMs: opts.minIntervalMs,
+    json: opts.json,
     etag: onDisk ? prior?.etag : null,
     lastModified: onDisk ? prior?.lastModified : null,
   });

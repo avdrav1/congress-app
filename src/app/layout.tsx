@@ -37,6 +37,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/funnel">How far bills get</Link>
               <Link href="/omnibus">Biggest laws</Link>
               <Link href="/hearings">Hearings</Link>
+              <Link href="/laws">After laws pass</Link>
               <a href="#sources">Sources</a>
             </nav>
           </div>
@@ -80,6 +81,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 </li>
                 <li>
                   <a href="https://www.govinfo.gov/app/collection/chrg">Hearing transcripts, GovInfo</a>
+                </li>
+                <li>
+                  <a href="https://www.federalregister.gov/">Rules, the Federal Register</a>
+                </li>
+                <li>
+                  <a href="https://www.usaspending.gov/">Spending, USAspending.gov</a>
                 </li>
               </ul>
             </div>

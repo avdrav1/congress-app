@@ -81,6 +81,8 @@ Status: built. Each member has a page of who signs on to bills with them and who
 ### Phase 5: after it passes (idea 10)
 - For enacted laws: resulting regulations and spending by district.
 
+Status: built. Each enacted law has a page of the rules and proposed rules in the Federal Register that cite it by number, and, for the laws whose spending the Treasury tracks separately (emergency, disaster, wildfire and infrastructure money), what has been awarded and paid out in each congressional district. `/laws` lists both and shows the visitor's own district. Most laws have no spending figure, because federal spending is recorded by account and not by law.
+
 ## Verification
 
 - Phase 0: run ingestion for the current Congress and compare counts and a sample of 20 bills and 10 votes against Congress.gov by hand. Re-run to confirm it is idempotent. Run it against the previous Congress to prove the Congress parameter works.
