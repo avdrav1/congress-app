@@ -45,10 +45,11 @@ if [ ! -f "$APP/.env" ]; then
 fi
 
 cd "$APP"
+sudo -u congress mkdir -p data/raw data/backups
 sudo -u congress docker compose up -d
 sudo -u congress pnpm install --frozen-lockfile
 
-sed "s/DOMAIN/${DOMAIN}/" deploy/Caddyfile > /etc/caddy/Caddyfile
+sed "s/DOMAIN/${DOMAIN}/g" deploy/Caddyfile > /etc/caddy/Caddyfile
 cp deploy/*.service deploy/*.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now congress-ingest.timer congress-digest.timer congress-backup.timer
