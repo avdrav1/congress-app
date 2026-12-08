@@ -2,7 +2,7 @@
 
 A plain-English guide to what Congress is doing, built for the general public. The name is a placeholder.
 
-The build plan and its phases are in `docs/PLAN.md`. Phases 0 (the data foundation) and 1 (My Congress: your members, bill and member pages, issues, the weekly digest and its email) are built. Phase 2 (legislation) is built: comparing the versions of a bill, the count of how far bills get, and the omnibus explorer. The explorer's matching of provisions to other bills only covers bills whose text is loaded; see `all-bill-texts` below. Phase 3 (money and influence) is built: each member has a page with campaign money, lobbying on their bills, House stock trades and their work in Congress, month by month.
+The build plan and its phases are in `docs/PLAN.md`. Phases 0 (the data foundation) and 1 (My Congress: your members, bill and member pages, issues, the weekly digest and its email) are built. Phase 2 (legislation) is built: comparing the versions of a bill, the count of how far bills get, and the omnibus explorer. The explorer's matching of provisions to other bills only covers bills whose text is loaded; see `all-bill-texts` below. Phase 3 (money and influence) is built: each member has a page with campaign money, lobbying on their bills, House stock trades and their work in Congress, month by month. Phase 4 (member accountability) is started: each member has a page of the colleagues they sign on to bills with and vote the same way as. Hearing search and said versus voted are not built.
 
 ## Setup
 
@@ -69,6 +69,8 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/bills/[id]` | What a bill does, where it stands, the roll calls on it and how your members voted |
 | `/digest` | One week in Congress for your district and issues; `?week=YYYY-MM-DD` (a Monday) for an earlier week |
 | `/members/[id]/money` | Campaign money, lobbying reports naming their bills, House stock trades and work in Congress, month by month |
+| `/members/[id]/works-with` | The colleagues a member signs on to bills with, members of another party who vote the same way most often, and members of their own party who do so least often |
+| `/members/[id]/works-with/[other]` | Two members side by side: bills each signed on to for the other, and the latest roll calls where they voted differently |
 | `/bills/[id]/changes` | What was added, removed and reworded between two versions of a bill; `?from=ih&to=enr` picks the versions by GovInfo's stage code |
 | `/omnibus` | The largest laws, with a search across all their provisions; `?q=` searches |
 | `/omnibus/[id]` | One law split into its parts and provisions; `?part=N` opens a part, `?q=` searches the law |
@@ -126,4 +128,5 @@ tests/                    unit tests and saved source files used as fixtures
 - **Stock trades.** Only House members, and only reports filed electronically. Reports filed on paper are scanned images: they are listed with a link but not read. Senators file with the Senate, which is not loaded. Committee seats are known only as they stand today, so the count of committee reports near a trade uses today's seats.
 - **Lobbying.** A report is linked to a bill when its text gives the bill's number, in the Congress sitting that year, and the bill had been introduced by the end of the quarter. Only the first report for each quarter is read, not amendments. A report does not say which members were lobbied or which side the client took.
 - **Timing, not cause.** The money page puts records on one calendar. Its wording describes dates only.
+- **Who they work with.** Counted for the sitting Congress only. Two members are compared on the roll calls where both voted yes or no; a colleague is left out when the two share fewer than 20 such roll calls, or fewer than a quarter of the member's own. Many roll calls pass with wide support, so shares are high even between members who often disagree. Cosponsors who withdrew their name are not counted. The page gives counts and does not rate anyone.
 - **Vote-to-bill links.** A vote is linked to a bill only when its measure is a bill in the database. The measure as written in the source is always kept in `Vote.measureRef`, so nominations and procedural votes are still described.

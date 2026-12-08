@@ -11,6 +11,7 @@ import { areasFor } from "./issues";
 import { actionNamesCommittee, buildTimeline, countNear, giverKind, type GiverKind } from "./money";
 import { amendmentAgreed, decodeLines, orderVersions, redline } from "./redline";
 import { washingtonDay } from "./time";
+import { billPartners, minShared, voteLists, type BillPartner, type VotePair } from "./works-with";
 
 /**
  * Model-written summaries stay hidden until a person has checked a sample
@@ -574,4 +575,152 @@ export async function getBillLobbying(billId: string) {
       from "LobbyingBill" lb join "LobbyingFiling" f on f.id = lb."filingId"
      where lb."billId" = ${billId} group by 1 order by 2 desc, 1 limit 200`;
   return { clients: rows.slice(0, 12), clientCount: rows.length, reports: rows.reduce((n, r) => n + r.reports, 0) };
+}
+
+/**
+ * Who a member works with in the sitting Congress: colleagues who sign on to
+ * each other's bills, and colleagues who vote the same way.
+ */
+export async function getWorksWith(id: string) {
+  "use cache";
+  cacheLife("hours");
+  const member = await db.member.findUnique({ where: { bioguideId: id }, select: memberCard });
+  if (!member) return null;
+  const congress = currentCongress();
+
+  const [votePairs, ownVotes, signedMine, signedTheirs, sponsoredCount] = await Promise.all([
+    db.$queryRaw<{ memberId: string; both: number; same: number }[]>`
+      select o."memberId", count(*)::int as both, (count(*) filter (where o.cast = p.cast))::int as same
+        from "VotePosition" p
+        join "Vote" v on v.id = p."voteId"
+        join "VotePosition" o on o."voteId" = p."voteId" and o."memberId" <> p."memberId"
+       where p."memberId" = ${id} and v."congressNumber" = ${congress}
+         and p.cast in ('YEA', 'NAY') and o.cast in ('YEA', 'NAY')
+       group by 1`,
+    db.votePosition.count({ where: { memberId: id, cast: { in: ["YEA", "NAY"] }, vote: { congressNumber: congress } } }),
+    db.$queryRaw<{ memberId: string; bills: number }[]>`
+      select c."memberId", count(*)::int as bills
+        from "Cosponsorship" c join "Bill" b on b.id = c."billId"
+       where b."sponsorId" = ${id} and b."congressNumber" = ${congress} and c."withdrawnDate" is null and c."memberId" <> ${id}
+       group by 1`,
+    db.$queryRaw<{ memberId: string; bills: number }[]>`
+      select b."sponsorId" as "memberId", count(*)::int as bills
+        from "Cosponsorship" c join "Bill" b on b.id = c."billId"
+       where c."memberId" = ${id} and b."congressNumber" = ${congress} and c."withdrawnDate" is null
+         and b."sponsorId" is not null and b."sponsorId" <> ${id}
+       group by 1`,
+    db.bill.count({ where: { sponsorId: id, congressNumber: congress } }),
+  ]);
+
+  const ids = new Set([...votePairs, ...signedMine, ...signedTheirs].map((r) => r.memberId));
+  const people = new Map(
+    (await db.member.findMany({ where: { bioguideId: { in: [...ids] } }, select: memberCard })).map((m) => [m.bioguideId, m]),
+  );
+  const partyOf = (memberId: string) => people.get(memberId)?.party ?? null;
+  const other = (memberId: string) => partyOf(memberId) !== member.party;
+
+  const lists = voteLists(
+    votePairs.filter((p) => people.has(p.memberId)).map((p) => ({ ...p, party: partyOf(p.memberId) })),
+    member.party,
+    ownVotes,
+  );
+  const withCard = (rows: VotePair[]) => rows.map((r) => ({ ...r, member: people.get(r.memberId)! }));
+
+  const partners = billPartners(signedMine, signedTheirs).filter((p) => people.has(p.memberId));
+  const partnerRow = (p: BillPartner) => ({ ...p, member: people.get(p.memberId)! });
+  const sum = (rows: { memberId: string; bills: number }[], keep: (id: string) => boolean) =>
+    rows.reduce((n, r) => n + (keep(r.memberId) ? r.bills : 0), 0);
+
+  return {
+    member,
+    congress,
+    ownVotes,
+    minShared: minShared(ownVotes),
+    votes: {
+      compared: lists.compared,
+      byParty: lists.byParty,
+      otherMost: withCard(lists.otherMost),
+      ownLeast: withCard(lists.ownLeast),
+      most: withCard(lists.most),
+      least: withCard(lists.least),
+    },
+    sponsoredCount,
+    /** Bills this member signed on to, and how many of those a member of another party introduced. */
+    signedOn: sum(signedTheirs, () => true),
+    signedOnOther: sum(signedTheirs, other),
+    /** Signatures on this member's bills, and how many came from members of another party. */
+    signatures: sum(signedMine, () => true),
+    signaturesOther: sum(signedMine, other),
+    signers: signedMine.length,
+    partnerCount: partners.length,
+    partners: partners.slice(0, 15).map(partnerRow),
+    partnersOther: partners.filter((p) => other(p.memberId)).slice(0, 10).map(partnerRow),
+  };
+}
+
+/** Two members side by side: bills each backed for the other, and roll calls where they differed. */
+export async function getPair(id: string, otherId: string) {
+  "use cache";
+  cacheLife("hours");
+  if (id === otherId) return null;
+  const [a, b] = await Promise.all([
+    db.member.findUnique({ where: { bioguideId: id }, select: memberCard }),
+    db.member.findUnique({ where: { bioguideId: otherId }, select: memberCard }),
+  ]);
+  if (!a || !b) return null;
+  const congress = currentCongress();
+  const billRow = { id: true, type: true, number: true, title: true, introducedDate: true } as const;
+  const backed = (sponsor: string, signer: string) => ({
+    where: { sponsorId: sponsor, congressNumber: congress, cosponsors: { some: { memberId: signer, withdrawnDate: null } } },
+  });
+
+  const [[tally], differed, aBills, aCount, bBills, bCount, [third]] = await Promise.all([
+    db.$queryRaw<{ both: number; same: number }[]>`
+      select count(*)::int as both, (count(*) filter (where o.cast = p.cast))::int as same
+        from "VotePosition" p
+        join "Vote" v on v.id = p."voteId"
+        join "VotePosition" o on o."voteId" = p."voteId"
+       where p."memberId" = ${id} and o."memberId" = ${otherId} and v."congressNumber" = ${congress}
+         and p.cast in ('YEA', 'NAY') and o.cast in ('YEA', 'NAY')`,
+    db.vote.findMany({
+      where: {
+        congressNumber: congress,
+        OR: [
+          { AND: [{ positions: { some: { memberId: id, cast: "YEA" } } }, { positions: { some: { memberId: otherId, cast: "NAY" } } }] },
+          { AND: [{ positions: { some: { memberId: id, cast: "NAY" } } }, { positions: { some: { memberId: otherId, cast: "YEA" } } }] },
+        ],
+      },
+      orderBy: { votedAt: "desc" },
+      take: 12,
+      select: {
+        ...voteRow,
+        positions: { where: { memberId: { in: [id, otherId] } }, select: { memberId: true, cast: true, rawCast: true } },
+      },
+    }),
+    db.bill.findMany({ ...backed(id, otherId), orderBy: [{ introducedDate: "desc" }, { number: "desc" }], take: 12, select: billRow }),
+    db.bill.count(backed(id, otherId)),
+    db.bill.findMany({ ...backed(otherId, id), orderBy: [{ introducedDate: "desc" }, { number: "desc" }], take: 12, select: billRow }),
+    db.bill.count(backed(otherId, id)),
+    db.$queryRaw<{ bills: number }[]>`
+      select count(*)::int as bills
+        from "Cosponsorship" x
+        join "Cosponsorship" y on y."billId" = x."billId"
+        join "Bill" b on b.id = x."billId"
+       where x."memberId" = ${id} and y."memberId" = ${otherId} and b."congressNumber" = ${congress}
+         and x."withdrawnDate" is null and y."withdrawnDate" is null`,
+  ]);
+
+  return {
+    a,
+    b,
+    congress,
+    both: tally?.both ?? 0,
+    same: tally?.same ?? 0,
+    differed,
+    aBills,
+    aCount,
+    bBills,
+    bCount,
+    bothSigned: third?.bills ?? 0,
+  };
 }

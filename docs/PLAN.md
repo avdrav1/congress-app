@@ -72,6 +72,8 @@ Status: built. Money is grouped by the kind of organization behind a PAC, since 
 - Wording must describe timing only and never imply causation.
 
 ### Phase 4: member accountability (ideas 7, 8, 6)
+Status: the first part is built: each member has a page of who signs on to bills with them and who votes the same way, shown as lists and counts and not as a drawn network. Hearing search and said versus voted are not started.
+
 - Alliance network from cosponsorship and votes.
 - Hearing search: transcripts, attendance, questions, witness affiliations.
 - Said versus voted last. Show the member's own quoted words beside the vote, with no automated "contradiction" label.
