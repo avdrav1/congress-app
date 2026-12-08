@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { VotesTable } from "@/components/votes-table";
 import { billLabel, castLabel, formatDay, formatMoment, ordinal, roleLabel, sanitizeSummary } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
-import { getBill, getDistrictMembers, getLawsSharingWording, getPlainSummary, getPositionsOnBill } from "@/lib/queries";
+import { getBill, getBillLobbying, getDistrictMembers, getLawsSharingWording, getPlainSummary, getPositionsOnBill } from "@/lib/queries";
 
 const validId = (id: string) => /^\d{1,3}-[a-z]{1,7}-\d{1,5}$/.test(id);
 
@@ -54,6 +54,7 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
   if (!bill) notFound();
   const plain = await getPlainSummary(bill.id);
   const sharing = bill._count.provisions ? [] : await getLawsSharingWording(bill.id);
+  const lobbying = await getBillLobbying(bill.id);
   const crsNote = bill.summaryHtml && (
     <p className="meta">
       Summary by the Congressional Research Service, a nonpartisan office of the Library of Congress
@@ -209,6 +210,36 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
             <Suspense fallback={null}>
               <YourMembers billId={bill.id} />
             </Suspense>
+          </div>
+        </section>
+      )}
+
+      {lobbying.reports > 0 && (
+        <section className="section">
+          <div className="container opens">
+            <div className="head">
+              <h2>Lobbying on this bill</h2>
+              <p className="lead">
+                {lobbying.reports === 1 ? "One quarterly lobbying report names" : `${lobbying.reports.toLocaleString("en-US")} quarterly lobbying reports name`}{" "}
+                this bill, for {lobbying.clientCount === 1 ? "one client" : `${lobbying.clientCount.toLocaleString("en-US")} clients`}. A report says who
+                paid for the lobbying, not which side they took.
+              </p>
+            </div>
+            <ul className="rows">
+              {lobbying.clients.map((c) => (
+                <li key={c.client}>
+                  <span className="rows__title">
+                    <a href={c.url}>{c.client}</a>
+                  </span>
+                  <span className="rows__fact label">{c.reports === 1 ? "1 report" : `${c.reports} reports`}</span>
+                  <time className="rows__when meta">First filed {formatMoment(c.first)}</time>
+                </li>
+              ))}
+            </ul>
+            <p className="source meta">
+              {lobbying.clientCount > lobbying.clients.length ? `The ${lobbying.clients.length} clients with the most reports. ` : ""}
+              From reports filed at <a href="https://lda.gov/">lda.gov</a> whose text gives this bill&rsquo;s number.
+            </p>
           </div>
         </section>
       )}

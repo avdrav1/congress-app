@@ -249,3 +249,15 @@ mark { background: color-mix(in oklab, var(--color-accent) 22%, transparent); co
   .site-nav .container { flex-wrap: wrap; row-gap: 0; padding-block: var(--space-sm); }
   .site-nav__links { flex-wrap: wrap; column-gap: var(--space-md); row-gap: var(--space-xs); }
 }
+
+/* Phase 3: money and timing */
+.bar { display: block; height: var(--space-xs); margin-bottom: var(--space-2xs); background: var(--color-paper-3); min-width: 8rem; }
+.bar span { display: block; height: 100%; background: var(--color-ink); }
+table.months thead th { white-space: normal; vertical-align: bottom; }
+table.months td.figure .meta { display: inline; margin: 0 0 0 var(--space-xs); }
+.months__quarter { vertical-align: top; border-left: var(--rule-hair) solid var(--color-rule); padding-left: var(--space-md); }
+tbody th[scope="row"] .meta { display: block; margin-top: var(--space-2xs); }
+@media (max-width: 40rem) {
+  .months__quarter { border-left: 0; padding-left: 0; }
+  .bar { min-width: 0; }
+}

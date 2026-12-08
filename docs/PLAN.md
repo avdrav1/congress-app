@@ -65,6 +65,8 @@ Status: built. The funnel shows historical rates only. The omnibus explorer matc
 - Omnibus explorer: provision-level search, with matching to standalone bills by text similarity. This is the hardest of the three and comes last.
 
 ### Phase 3: money and influence (ideas 4, 5)
+Status: built. Money is grouped by the kind of organization behind a PAC, since the FEC does not record industry. Trades cover House members' electronic reports only; Senate reports and paper reports are not read.
+
 - Influence timeline per member: donations by industry, lobbying filings, votes and committee actions on one axis.
 - Stock trades next to committee activity. Parsing scanned disclosure PDFs is the main risk; start with electronically filed reports only.
 - Wording must describe timing only and never imply causation.

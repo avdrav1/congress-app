@@ -22,12 +22,16 @@ export interface FetchOptions {
   accept?: string;
   retries?: number;
   timeoutMs?: number;
+  /** Extra request headers, such as an API key. */
+  headers?: Record<string, string>;
+  /** A longer gap between requests to this host, for sources with a strict limit. */
+  minIntervalMs?: number;
 }
 
-async function throttle(host: string): Promise<void> {
+async function throttle(host: string, interval = MIN_INTERVAL_MS): Promise<void> {
   const now = Date.now();
   const at = Math.max(now, nextAllowed.get(host) ?? 0);
-  nextAllowed.set(host, at + MIN_INTERVAL_MS);
+  nextAllowed.set(host, at + interval);
   if (at > now) await sleep(at - now);
 }
 
@@ -36,6 +40,7 @@ export async function fetchPolite(url: string, opts: FetchOptions = {}): Promise
   const host = new URL(url).host;
   const headers: Record<string, string> = {
     "User-Agent": process.env.INGEST_USER_AGENT || "congress-app/0.1",
+    ...opts.headers,
   };
   if (opts.accept) headers.Accept = opts.accept;
   if (opts.etag) headers["If-None-Match"] = opts.etag;
@@ -43,7 +48,7 @@ export async function fetchPolite(url: string, opts: FetchOptions = {}): Promise
 
   let lastError: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
-    await throttle(host);
+    await throttle(host, opts.minIntervalMs);
     try {
       const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
       const meta = { etag: res.headers.get("etag"), lastModified: res.headers.get("last-modified") };

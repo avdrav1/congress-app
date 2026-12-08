@@ -1,41 +1,8 @@
-import yauzl from "yauzl";
 import { BILL_TYPES } from "../../lib/congress";
 import type { Db } from "../../lib/db";
 import { parseBillStatus, type ParsedBill } from "../parsers/billstatus";
 import { fetchRaw, sha256 } from "../raw";
-import { ensureCongress, type Job } from "./shared";
-
-/** Yields each XML entry of a zip file without loading the whole archive into memory. */
-async function* zipEntries(file: string): AsyncGenerator<{ name: string; data: Buffer }> {
-  const zip = await new Promise<yauzl.ZipFile>((resolve, reject) =>
-    yauzl.open(file, { lazyEntries: true }, (err, z) => (err || !z ? reject(err) : resolve(z))),
-  );
-  try {
-    while (true) {
-      const entry = await new Promise<yauzl.Entry | null>((resolve, reject) => {
-        zip.once("entry", resolve);
-        zip.once("end", () => resolve(null));
-        zip.once("error", reject);
-        zip.readEntry();
-      });
-      zip.removeAllListeners("entry").removeAllListeners("end").removeAllListeners("error");
-      if (!entry) return;
-      if (!entry.fileName.endsWith(".xml")) continue;
-      const data = await new Promise<Buffer>((resolve, reject) => {
-        zip.openReadStream(entry, (err, stream) => {
-          if (err || !stream) return reject(err);
-          const chunks: Buffer[] = [];
-          stream.on("data", (c: Buffer) => chunks.push(c));
-          stream.on("end", () => resolve(Buffer.concat(chunks)));
-          stream.on("error", reject);
-        });
-      });
-      yield { name: entry.fileName, data };
-    }
-  } finally {
-    zip.close();
-  }
-}
+import { ensureCongress, zipEntries, type Job } from "./shared";
 
 async function saveBill(db: Db, b: ParsedBill, hash: string, knownMembers: Set<string>): Promise<number> {
   let unknownMembers = 0;

@@ -3,8 +3,8 @@
  *
  *   pnpm ingest <job> [--congress N] [--reparse] [--offline]
  *
- * Jobs: members, committees, bills, bill-texts, omnibus, house-votes, senate-votes, zip-districts, all,
- * and all-bill-texts, which is large and only run by name.
+ * Jobs: members, committees, bills, bill-texts, omnibus, house-votes, senate-votes, zip-districts,
+ * campaign-money, house-trades, all, and all-bill-texts and lobbying, which take hours and are only run by name.
  * `all` runs them in dependency order. The Congress defaults to the one
  * sitting today, so the same command keeps working after a new Congress starts.
  */
@@ -13,7 +13,10 @@ import { currentCongress } from "../lib/congress";
 import { db } from "../lib/db";
 import { allBillTextsJob, billTextsJob } from "./jobs/bill-texts";
 import { billsJob } from "./jobs/bills";
+import { campaignMoneyJob } from "./jobs/campaign-money";
 import { committeesJob } from "./jobs/committees";
+import { houseTradesJob } from "./jobs/house-trades";
+import { lobbyingJob } from "./jobs/lobbying";
 import { membersJob } from "./jobs/members";
 import { omnibusJob } from "./jobs/omnibus";
 import type { Job, JobStats } from "./jobs/shared";
@@ -30,12 +33,15 @@ const JOBS: Record<string, Job> = {
   "house-votes": houseVotesJob,
   "senate-votes": senateVotesJob,
   "zip-districts": zipDistrictsJob,
+  "campaign-money": campaignMoneyJob,
+  "house-trades": houseTradesJob,
+  lobbying: lobbyingJob,
 };
 // Bill texts come near the end: thousands of small files that only the omnibus job waits on.
-const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "bill-texts", "omnibus"];
+const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "campaign-money", "house-trades", "bill-texts", "omnibus"];
 
 function usage(): never {
-  console.error(`Usage: pnpm ingest <${[...ORDER, "all", "all-bill-texts"].join("|")}> [--congress N] [--reparse] [--offline]`);
+  console.error(`Usage: pnpm ingest <${[...ORDER, "all", "all-bill-texts", "lobbying"].join("|")}> [--congress N] [--reparse] [--offline]`);
   process.exit(2);
 }
 

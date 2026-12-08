@@ -73,6 +73,11 @@ async function Member({ params }: { params: Promise<{ id: string }> }) {
               Official biography in the Biographical Directory of Congress
             </a>
           </p>
+          <p className="source">
+            <Link className="btn btn--quiet" href={`/members/${m.bioguideId}/money`}>
+              Campaign money, lobbying and trades, month by month
+            </Link>
+          </p>
         </div>
       </section>
 

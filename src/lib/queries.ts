@@ -3,11 +3,12 @@
  * only changes when ingestion runs.
  */
 import { cacheLife } from "next/cache";
-import { currentCongress } from "./congress";
+import { congressRange, congressStartYear, currentCongress } from "./congress";
 import { db } from "./db";
 import { addDays, latestWeek, loadDigest, movedBills, parseWeek, weekKey } from "./digest";
 import { buildFunnel, LAWMAKING_TYPES, STAGE_CODES, type BillForFunnel } from "./funnel";
 import { areasFor } from "./issues";
+import { actionNamesCommittee, buildTimeline, countNear, giverKind, type GiverKind } from "./money";
 import { amendmentAgreed, decodeLines, orderVersions, redline } from "./redline";
 import { washingtonDay } from "./time";
 
@@ -418,4 +419,159 @@ export async function getLawsSharingWording(billId: string) {
     const law = laws.find((l) => l.id === r.billId);
     return law ? [{ ...r, law }] : [];
   });
+}
+
+/** How many days either side of a trade the page counts committee activity. */
+export const TRADE_WINDOW_DAYS = 30;
+
+/**
+ * A member's money page: what their campaign raised, who gave, lobbying
+ * reports that name bills they sponsored, their trades, and their work in
+ * Congress month by month.
+ */
+export async function getMemberMoney(id: string) {
+  "use cache";
+  cacheLife("hours");
+  const member = await db.member.findUnique({ where: { bioguideId: id }, select: memberCard });
+  if (!member) return null;
+  const congress = currentCongress();
+  const cycle = congressStartYear(congress) + 1;
+  const { start, end } = congressRange(congress);
+
+  const [totals, gifts, seats, sponsored, voteMonths, trades, reports, lobbyQuarters, lobbying] = await Promise.all([
+    db.campaignTotals.findUnique({ where: { memberId_cycle: { memberId: id, cycle } } }),
+    db.contribution.findMany({
+      where: { memberId: id, cycle },
+      select: { date: true, amount: true, committee: { select: { id: true, name: true, type: true, designation: true, orgType: true, connectedOrg: true } } },
+    }),
+    db.committeeSeat.findMany({ where: { memberId: id }, orderBy: { committeeName: "asc" }, select: { committeeId: true, committeeName: true } }),
+    db.bill.findMany({ where: { sponsorId: id, congressNumber: congress }, select: { id: true, type: true, number: true, title: true, introducedDate: true } }),
+    db.$queryRaw<{ month: string; votes: number }[]>`
+      select to_char(v."votedAt" at time zone 'America/New_York', 'YYYY-MM') as month, count(*)::int as votes
+        from "VotePosition" p join "Vote" v on v.id = p."voteId"
+       where p."memberId" = ${id} and v."congressNumber" = ${congress} and p.cast <> 'NOT_VOTING'
+       group by 1`,
+    db.stockTrade.findMany({
+      where: { memberId: id, tradeDate: { gte: start } },
+      orderBy: [{ tradeDate: "desc" }, { docId: "asc" }, { seq: "asc" }],
+      select: {
+        id: true, owner: true, asset: true, ticker: true, kind: true, partial: true, tradeDate: true, notifiedDate: true,
+        amountLow: true, amountHigh: true, report: { select: { url: true, filedDate: true } },
+      },
+    }),
+    db.tradeReport.findMany({ where: { memberId: id }, orderBy: { filedDate: "desc" }, select: { docId: true, filedDate: true, electronic: true, url: true } }),
+    db.lobbyingFiling.groupBy({ by: ["year", "quarter"], _count: true }),
+    db.$queryRaw<{ billId: string; client: string; year: number; quarter: number; reports: number }[]>`
+      select lb."billId", f.client, f.year, f.quarter, count(*)::int as reports
+        from "LobbyingBill" lb join "LobbyingFiling" f on f.id = lb."filingId" join "Bill" b on b.id = lb."billId"
+       where b."sponsorId" = ${id} and b."congressNumber" = ${congress}
+       group by 1, 2, 3, 4`,
+  ]);
+
+  // Bills reported by a committee this member sits on. Seats are known only as they stand today.
+  const codes = seats.map((s) => `${s.committeeId.toLowerCase()}00`);
+  const committeeActions = codes.length
+    ? await db.billAction.findMany({
+        where: {
+          actionCode: { in: ["5000", "14000", "H12100"] },
+          bill: { congressNumber: congress, committees: { some: { committeeCode: { in: codes } } } },
+        },
+        orderBy: { actionDate: "desc" },
+        select: {
+          actionDate: true, text: true,
+          bill: { select: { id: true, type: true, number: true, title: true, committees: { where: { committeeCode: { in: codes } }, select: { committee: { select: { name: true } } } } } },
+        },
+      })
+    : [];
+  const seen = new Set<string>();
+  const reported = committeeActions.flatMap((a) => {
+    const by = a.bill.committees.find((c) => actionNamesCommittee(a.text, c.committee.name));
+    if (!by || seen.has(a.bill.id)) return [];
+    seen.add(a.bill.id);
+    return [{ date: a.actionDate, committee: by.committee.name, bill: { id: a.bill.id, type: a.bill.type, number: a.bill.number, title: a.bill.title } }];
+  });
+
+  // Who gave, by kind of committee and by committee.
+  const kinds = new Map<GiverKind, { total: number; gifts: number }>();
+  const givers = new Map<string, { id: string; name: string; sponsor: string | null; kind: GiverKind; total: number; gifts: number }>();
+  for (const g of gifts) {
+    const kind = giverKind(g.committee);
+    const k = kinds.get(kind) ?? { total: 0, gifts: 0 };
+    k.total += g.amount;
+    k.gifts++;
+    kinds.set(kind, k);
+    const c = givers.get(g.committee.id) ?? { id: g.committee.id, name: g.committee.name, sponsor: g.committee.connectedOrg, kind, total: 0, gifts: 0 };
+    c.total += g.amount;
+    c.gifts++;
+    givers.set(g.committee.id, c);
+  }
+  const itemized = gifts.reduce((n, g) => n + g.amount, 0);
+
+  // Lobbying reports that name a bill this member sponsored.
+  const lobbyingByQuarter: Record<string, number> = {};
+  for (const q of lobbyQuarters) lobbyingByQuarter[`${q.year}-${q.quarter}`] = 0;
+  const lobbiedBills = new Map<string, { reports: number; clients: Map<string, number> }>();
+  for (const row of lobbying) {
+    lobbyingByQuarter[`${row.year}-${row.quarter}`] = (lobbyingByQuarter[`${row.year}-${row.quarter}`] ?? 0) + row.reports;
+    const b = lobbiedBills.get(row.billId) ?? { reports: 0, clients: new Map<string, number>() };
+    b.reports += row.reports;
+    b.clients.set(row.client, (b.clients.get(row.client) ?? 0) + row.reports);
+    lobbiedBills.set(row.billId, b);
+  }
+  const lobbied = [...lobbiedBills]
+    .flatMap(([billId, v]) => {
+      const bill = sponsored.find((b) => b.id === billId);
+      const clients = [...v.clients].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      return bill ? [{ bill, reports: v.reports, clientCount: clients.length, clients: clients.slice(0, 6).map(([name]) => name) }] : [];
+    })
+    .sort((a, b) => b.reports - a.reports || a.bill.number - b.bill.number);
+
+  const today = washingtonDay(new Date());
+  const lastMonth = today < end ? today : new Date(end.getTime() - 86_400_000);
+  const timeline = buildTimeline({
+    start,
+    end: lastMonth,
+    contributions: gifts,
+    votes: Object.fromEntries(voteMonths.map((v) => [v.month, v.votes])),
+    introduced: sponsored.flatMap((b) => (b.introducedDate ? [b.introducedDate] : [])),
+    reported: reported.map((r) => r.date),
+    trades: trades.map((t) => t.tradeDate),
+    lobbying: lobbyingByQuarter,
+  });
+  const reportedDates = reported.map((r) => r.date);
+
+  return {
+    member,
+    congress,
+    cycle,
+    totals,
+    itemized,
+    giftCount: gifts.length,
+    latestGift: gifts.reduce<Date | null>((d, g) => (!d || g.date > d ? g.date : d), null),
+    kinds: [...kinds].map(([kind, v]) => ({ kind, ...v })).sort((a, b) => b.total - a.total),
+    givers: [...givers.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)).slice(0, 20),
+    giverCount: givers.size,
+    seats,
+    reported: reported.slice(0, 12),
+    reportedCount: reported.length,
+    lobbied: lobbied.slice(0, 15),
+    lobbiedCount: lobbied.length,
+    lobbyingQuarters: lobbyQuarters.map((q) => ({ year: q.year, quarter: q.quarter })).sort((a, b) => a.year - b.year || a.quarter - b.quarter),
+    trades: trades.slice(0, 60).map((t) => ({ ...t, near: countNear(t.tradeDate, reportedDates, TRADE_WINDOW_DAYS) })),
+    tradeCount: trades.length,
+    paperReports: reports.filter((r) => !r.electronic),
+    reportCount: reports.length,
+    timeline,
+  };
+}
+
+/** Lobbying reports that name a bill: how many, and for which clients. */
+export async function getBillLobbying(billId: string) {
+  "use cache";
+  cacheLife("hours");
+  const rows = await db.$queryRaw<{ client: string; reports: number; first: Date; url: string }[]>`
+    select f.client, count(*)::int as reports, min(f."postedAt") as first, min(f.url) as url
+      from "LobbyingBill" lb join "LobbyingFiling" f on f.id = lb."filingId"
+     where lb."billId" = ${billId} group by 1 order by 2 desc, 1 limit 200`;
+  return { clients: rows.slice(0, 12), clientCount: rows.length, reports: rows.reduce((n, r) => n + r.reports, 0) };
 }

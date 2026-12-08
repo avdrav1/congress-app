@@ -36,6 +36,8 @@ export interface FetchRawOptions {
   /** Store as-is instead of gzipping (for files that are already compressed). */
   noCompress?: boolean;
   accept?: string;
+  headers?: Record<string, string>;
+  minIntervalMs?: number;
   /** Return false to reject a response that is not the real document (soft 404s). */
   validate?: (body: Buffer) => boolean;
 }
@@ -81,6 +83,8 @@ export async function fetchRaw(
 
   const res = await fetchPolite(url, {
     accept: opts.accept,
+    headers: opts.headers,
+    minIntervalMs: opts.minIntervalMs,
     etag: onDisk ? prior?.etag : null,
     lastModified: onDisk ? prior?.lastModified : null,
   });

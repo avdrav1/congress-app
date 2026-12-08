@@ -2,11 +2,11 @@
 
 A plain-English guide to what Congress is doing, built for the general public. The name is a placeholder.
 
-The build plan and its phases are in `docs/PLAN.md`. Phases 0 (the data foundation) and 1 (My Congress: your members, bill and member pages, issues, the weekly digest and its email) are built. Phase 2 (legislation) is built: comparing the versions of a bill, the count of how far bills get, and the omnibus explorer. The explorer's matching of provisions to other bills only covers bills whose text is loaded; see `all-bill-texts` below.
+The build plan and its phases are in `docs/PLAN.md`. Phases 0 (the data foundation) and 1 (My Congress: your members, bill and member pages, issues, the weekly digest and its email) are built. Phase 2 (legislation) is built: comparing the versions of a bill, the count of how far bills get, and the omnibus explorer. The explorer's matching of provisions to other bills only covers bills whose text is loaded; see `all-bill-texts` below. Phase 3 (money and influence) is built: each member has a page with campaign money, lobbying on their bills, House stock trades and their work in Congress, month by month.
 
 ## Setup
 
-Requires Node 20.19+, pnpm and Docker.
+Requires Node 20.19+, pnpm and Docker. The `house-trades` job also needs `pdftotext`, from the poppler tools (`poppler-utils` on Debian and Ubuntu, `poppler` on Arch and Homebrew).
 
 ```sh
 pnpm install
@@ -49,9 +49,12 @@ Ingestion flags:
 | `house-votes` | [House Clerk roll call XML](https://clerk.house.gov/Votes) | House roll calls and each member's position |
 | `senate-votes` | [Senate roll call XML](https://www.senate.gov/general/XML.htm) | Senate roll calls and each senator's position |
 | `zip-districts` | Census Bureau district/ZCTA relationship file | ZIP code to district table |
+| `campaign-money` | [FEC bulk data](https://www.fec.gov/data/browse-data/?tab=bulk-data) | Contributions from PACs and other committees to each member's campaign, and each campaign's totals, for the election cycle that matches the Congress |
+| `house-trades` | [Clerk of the House financial disclosures](https://disclosures-clerk.house.gov/FinancialDisclosure) | Trades in periodic transaction reports that House members filed electronically |
 | `bill-texts` | [GovInfo bill text](https://www.govinfo.gov/app/collection/bills) | The words of each published version, for bills with more than one version |
 | `omnibus` | Bill texts already stored | Splits each large law into provisions and finds bills that share their wording |
 | `all-bill-texts` | [GovInfo bill text](https://www.govinfo.gov/app/collection/bills) | The words of every bill, including those with one version. Not part of `all`: about 24,000 files and two hours for one Congress. Run it, then `omnibus` again, to match provisions against every bill |
+| `lobbying` | [lda.gov](https://lda.gov/api/) | Quarterly lobbying reports that name a bill by number. Not part of `all`: the site allows 15 requests a minute without a key, so a quarter takes about an hour and a Congress about eight. Set `LDA_API_KEY` in `.env` to go eight times faster. A stopped run picks up where it left off |
 
 Jobs are safe to re-run. Each one keeps the files it downloads under `data/raw/` and records them in the `RawDocument` table; on the next run it asks the source only for what changed and rewrites only the rows whose source changed. Every run is logged in the `IngestRun` table.
 
@@ -65,6 +68,7 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/members/[id]` | A member's latest votes, committees, and bills sponsored and cosponsored |
 | `/bills/[id]` | What a bill does, where it stands, the roll calls on it and how your members voted |
 | `/digest` | One week in Congress for your district and issues; `?week=YYYY-MM-DD` (a Monday) for an earlier week |
+| `/members/[id]/money` | Campaign money, lobbying reports naming their bills, House stock trades and work in Congress, month by month |
 | `/bills/[id]/changes` | What was added, removed and reworded between two versions of a bill; `?from=ih&to=enr` picks the versions by GovInfo's stage code |
 | `/omnibus` | The largest laws, with a search across all their provisions; `?q=` searches |
 | `/omnibus/[id]` | One law split into its parts and provisions; `?part=N` opens a part, `?q=` searches the law |
@@ -118,4 +122,8 @@ tests/                    unit tests and saved source files used as fixtures
 - **Amendments and the comparison.** The page lists amendments the record says were agreed to between the two versions' dates. The source does not say which words an amendment changed, so none is attributed to a particular change.
 - **How far bills get.** Only bills and joint resolutions are counted, since simple and concurrent resolutions cannot become law. Each is placed at the furthest step its Library of Congress action codes show. To add an earlier Congress to the comparison, run `pnpm ingest bills --congress N`.
 - **Omnibus explorer.** A law is included when its final text has at least 1,000 lines. A provision is one section, or one account in a spending title. To find bills with the same wording, every run of six words in each bill is hashed and a quarter of the hashes kept; a bill is listed when 60% of a provision's hashes are in it, or 60% of the bill's are in the provision. Phrases found in more than 60 bills are ignored, bills over 1,500 lines are not compared, and neither are bills introduced after the law was finished. A match says the wording overlaps, not that one was copied from the other.
+- **Campaign money.** Only contributions from committees (PACs, parties, other campaigns) are listed one by one; money from individuals appears in the campaign's totals. The FEC records what kind of organization sponsors a PAC, not its industry, so money is grouped by kind of sponsor and there is no breakdown by industry. Spending a group did on its own for or against a candidate is left out.
+- **Stock trades.** Only House members, and only reports filed electronically. Reports filed on paper are scanned images: they are listed with a link but not read. Senators file with the Senate, which is not loaded. Committee seats are known only as they stand today, so the count of committee reports near a trade uses today's seats.
+- **Lobbying.** A report is linked to a bill when its text gives the bill's number, in the Congress sitting that year, and the bill had been introduced by the end of the quarter. Only the first report for each quarter is read, not amendments. A report does not say which members were lobbied or which side the client took.
+- **Timing, not cause.** The money page puts records on one calendar. Its wording describes dates only.
 - **Vote-to-bill links.** A vote is linked to a bill only when its measure is a bill in the database. The measure as written in the source is always kept in `Vote.measureRef`, so nominations and procedural votes are still described.

@@ -65,6 +65,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 <li>
                   <a href="https://geocoding.geo.census.gov/geocoder/">Districts, Census Bureau</a>
                 </li>
+                <li>
+                  <a href="https://www.fec.gov/data/browse-data/?tab=bulk-data">Campaign money, FEC</a>
+                </li>
+                <li>
+                  <a href="https://disclosures-clerk.house.gov/FinancialDisclosure">House trades, the Clerk</a>
+                </li>
+                <li>
+                  <a href="https://lda.gov/">Lobbying reports, lda.gov</a>
+                </li>
               </ul>
             </div>
             <p className="legal label">

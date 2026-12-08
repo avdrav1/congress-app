@@ -58,6 +58,10 @@ model Member {
   cosponsored   Cosponsorship[]
   amendments    Amendment[]
   votePositions VotePosition[]
+  contributions Contribution[]
+  moneyTotals   CampaignTotals[]
+  tradeReports  TradeReport[]
+  trades        StockTrade[]
 
   @@index([state, chamber, inOffice])
   @@index([state, district, inOffice])
@@ -126,6 +130,7 @@ model Bill {
   texts      BillText[]
   provisions Provision[]
   foundIn    ProvisionMatch[]
+  lobbying   LobbyingBill[]
 
   @@unique([congressNumber, type, number])
   @@index([sponsorId])
@@ -403,5 +408,137 @@ model ProvisionMatch {
   ofBill      Int
 
   @@id([provisionId, billId])
+  @@index([billId])
+}
+
+/// A committee registered with the Federal Election Commission that gave to a
+/// member's campaign: a company's or union's PAC, a party committee, another
+/// candidate's campaign.
+model FecCommittee {
+  /// The FEC's id, e.g. "C00000422".
+  id           String  @id
+  name         String
+  /// The FEC's committee type code, e.g. "Q" for a qualified PAC.
+  type         String?
+  /// "D" marks a leadership PAC, "P" a candidate's principal committee.
+  designation  String?
+  /// What kind of organization sponsors it, in the FEC's codes: C, L, M, T, V, W.
+  orgType      String?
+  connectedOrg String?
+
+  contributions Contribution[]
+}
+
+/// One contribution from a committee to a member's campaign, as reported to
+/// the FEC. Money individuals gave is not itemized here; see CampaignTotals.
+model Contribution {
+  /// The FEC's id for the record.
+  id          BigInt       @id
+  memberId    String
+  member      Member       @relation(fields: [memberId], references: [bioguideId], onDelete: Cascade)
+  committeeId String
+  committee   FecCommittee @relation(fields: [committeeId], references: [id])
+  /// The two-year election cycle, named by its second year.
+  cycle       Int
+  date        DateTime     @db.Date
+  /// Whole dollars, rounded. Negative for a refund.
+  amount      Int
+  /// True when it was goods or services rather than money.
+  inKind      Boolean      @default(false)
+
+  @@index([memberId, cycle, date])
+  @@index([committeeId])
+}
+
+/// What a member's campaign reported raising in one election cycle, from the
+/// FEC's summary of all candidates. Whole dollars.
+model CampaignTotals {
+  memberId        String
+  member          Member    @relation(fields: [memberId], references: [bioguideId], onDelete: Cascade)
+  cycle           Int
+  receipts        Int
+  fromIndividuals Int
+  fromCommittees  Int
+  fromParty       Int
+  fromCandidate   Int
+  /// The last day the campaign's reports cover.
+  coverageEnd     DateTime? @db.Date
+  candidateId     String
+
+  @@id([memberId, cycle])
+}
+
+/// A periodic transaction report a House member filed with the Clerk. Reports
+/// filed on paper are scanned images and are listed but not read.
+model TradeReport {
+  docId      String   @id
+  memberId   String
+  member     Member   @relation(fields: [memberId], references: [bioguideId], onDelete: Cascade)
+  year       Int
+  filedDate  DateTime @db.Date
+  electronic Boolean
+  url        String
+
+  trades StockTrade[]
+
+  @@index([memberId])
+}
+
+/// One purchase, sale or exchange listed in a periodic transaction report.
+model StockTrade {
+  id           Int         @id @default(autoincrement())
+  docId        String
+  report       TradeReport @relation(fields: [docId], references: [docId], onDelete: Cascade)
+  seq          Int
+  memberId     String
+  member       Member      @relation(fields: [memberId], references: [bioguideId], onDelete: Cascade)
+  /// Who holds the asset: "SP" spouse, "JT" joint, "DC" dependent child, null for the member.
+  owner        String?
+  asset        String
+  ticker       String?
+  /// The Clerk's asset type code, e.g. "ST" for stock.
+  assetType    String?
+  /// "P" purchase, "S" sale, "E" exchange.
+  kind         String
+  partial      Boolean     @default(false)
+  tradeDate    DateTime    @db.Date
+  notifiedDate DateTime?   @db.Date
+  /// The reported range in whole dollars. `amountHigh` is null for "over" ranges.
+  amountLow    Int
+  amountHigh   Int?
+
+  @@unique([docId, seq])
+  @@index([memberId, tradeDate])
+}
+
+/// A quarterly lobbying report that names at least one bill in the database.
+/// Reports that name no bill are not stored.
+model LobbyingFiling {
+  /// The filing's id at lda.gov.
+  id         String   @id
+  year       Int
+  /// 1 to 4.
+  quarter    Int
+  client     String
+  /// The firm or organization that did the lobbying; the client itself when it lobbies in-house.
+  registrant String
+  /// Income or expenses reported for the quarter, in whole dollars, when given.
+  amount     Int?
+  postedAt   DateTime
+  url        String
+
+  bills LobbyingBill[]
+
+  @@index([year, quarter])
+}
+
+/// A bill a lobbying report names by number.
+model LobbyingBill {
+  filingId String
+  filing   LobbyingFiling @relation(fields: [filingId], references: [id], onDelete: Cascade)
+  billId   String
+  bill     Bill           @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@id([filingId, billId])
   @@index([billId])
 }
