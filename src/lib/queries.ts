@@ -724,3 +724,92 @@ export async function getPair(id: string, otherId: string) {
     bothSigned: third?.bills ?? 0,
   };
 }
+
+const remarkRow = { id: true, date: true, section: true, title: true, citation: true, url: true, excerpt: true, words: true } as const;
+const billName = { id: true, type: true, number: true, title: true } as const;
+const voteOnBill = { ...voteRow, billId: true } as const;
+
+/**
+ * What a member said on the floor about bills, each beside their own votes on
+ * that bill. Bills that have had a roll call come first.
+ */
+export async function getMemberSaid(id: string) {
+  "use cache";
+  cacheLife("hours");
+  const member = await db.member.findUnique({ where: { bioguideId: id }, select: memberCard });
+  if (!member) return null;
+  const congress = currentCongress();
+  const remarks = await db.remark.findMany({
+    where: { memberId: id, date: { gte: congressRange(congress).start } },
+    orderBy: [{ date: "desc" }, { id: "asc" }],
+    select: { ...remarkRow, bills: { select: { bill: { select: billName } } } },
+  });
+  const billIds = [...new Set(remarks.flatMap((r) => r.bills.map((b) => b.bill.id)))];
+  const [positions, loaded] = await Promise.all([
+    db.votePosition.findMany({
+      where: { memberId: id, vote: { billId: { in: billIds } } },
+      orderBy: { vote: { votedAt: "desc" } },
+      select: { cast: true, rawCast: true, vote: { select: voteOnBill } },
+    }),
+    db.remark.aggregate({ _max: { date: true } }),
+  ]);
+
+  const entries = billIds.map((billId) => {
+    const mine = remarks.filter((r) => r.bills.some((b) => b.bill.id === billId));
+    return {
+      bill: mine[0].bills.find((b) => b.bill.id === billId)!.bill,
+      remarks: mine.map((r) => ({ ...r, bills: undefined })),
+      votes: positions.filter((p) => p.vote.billId === billId),
+    };
+  });
+  // Remarks are already newest first, so bills are too; a stable sort keeps that order within each group.
+  entries.sort((a, b) => Number(b.votes.length > 0) - Number(a.votes.length > 0));
+  return {
+    member,
+    congress,
+    remarkCount: remarks.length,
+    billCount: entries.length,
+    withVotes: entries.filter((e) => e.votes.length > 0).length,
+    entries: entries.slice(0, 40),
+    loadedTo: loaded._max.date,
+  };
+}
+
+/** What members said on the floor about one bill, each beside their own votes on it. */
+export async function getBillSaid(billId: string) {
+  "use cache";
+  cacheLife("hours");
+  const bill = await db.bill.findUnique({ where: { id: billId }, select: billName });
+  if (!bill) return null;
+  const remarks = await db.remark.findMany({
+    where: { bills: { some: { billId } } },
+    orderBy: [{ date: "asc" }, { id: "asc" }],
+    select: { ...remarkRow, member: { select: memberCard } },
+  });
+  const memberIds = [...new Set(remarks.map((r) => r.member.bioguideId))];
+  const [positions, rollCalls] = await Promise.all([
+    db.votePosition.findMany({
+      where: { memberId: { in: memberIds }, vote: { billId } },
+      orderBy: { vote: { votedAt: "desc" } },
+      select: { memberId: true, cast: true, rawCast: true, vote: { select: voteOnBill } },
+    }),
+    db.vote.count({ where: { billId } }),
+  ]);
+  const entries = memberIds.map((memberId) => {
+    const mine = remarks.filter((r) => r.member.bioguideId === memberId);
+    return {
+      member: mine[0].member,
+      remarks: mine.map((r) => ({ ...r, member: undefined })).reverse(),
+      votes: positions.filter((p) => p.memberId === memberId),
+    };
+  });
+  return { bill, rollCalls, remarkCount: remarks.length, memberCount: entries.length, entries: entries.slice(0, 80) };
+}
+
+/** How many members' floor remarks are on record for a bill. */
+export async function countBillSaid(billId: string): Promise<number> {
+  "use cache";
+  cacheLife("hours");
+  const rows = await db.remark.findMany({ where: { bills: { some: { billId } } }, distinct: ["memberId"], select: { memberId: true } });
+  return rows.length;
+}

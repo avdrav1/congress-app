@@ -62,6 +62,7 @@ model Member {
   moneyTotals   CampaignTotals[]
   tradeReports  TradeReport[]
   trades        StockTrade[]
+  remarks       Remark[]
 
   @@index([state, chamber, inOffice])
   @@index([state, district, inOffice])
@@ -131,6 +132,7 @@ model Bill {
   provisions Provision[]
   foundIn    ProvisionMatch[]
   lobbying   LobbyingBill[]
+  remarks    RemarkBill[]
 
   @@unique([congressNumber, type, number])
   @@index([sponsorId])
@@ -540,5 +542,42 @@ model LobbyingBill {
   bill     Bill           @relation(fields: [billId], references: [id], onDelete: Cascade)
 
   @@id([filingId, billId])
+  @@index([billId])
+}
+
+/// What a member said on the floor about a bill, from the Congressional
+/// Record: the opening of their remarks in one debate.
+model Remark {
+  /// "{part of the Record}:{member}", e.g. "CREC-2026-01-12-pt1-PgH642:S001195".
+  id       String   @id
+  memberId String
+  member   Member   @relation(fields: [memberId], references: [bioguideId], onDelete: Cascade)
+  date     DateTime @db.Date
+  /// HOUSE, SENATE or EXTENSIONS (statements printed without being spoken).
+  section  String
+  /// The heading the Record printed over the debate.
+  title    String
+  /// "172 Cong. Rec. H642".
+  citation String?
+  url      String
+  /// Whole sentences from the start of the member's remarks.
+  excerpt  String
+  /// Words in the turn the excerpt opens.
+  words    Int
+
+  bills RemarkBill[]
+
+  @@index([memberId, date])
+  @@index([date])
+}
+
+/// The bill a debate was about, as named in the Record's heading for it.
+model RemarkBill {
+  remarkId String
+  remark   Remark @relation(fields: [remarkId], references: [id], onDelete: Cascade)
+  billId   String
+  bill     Bill   @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@id([remarkId, billId])
   @@index([billId])
 }

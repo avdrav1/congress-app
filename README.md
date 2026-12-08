@@ -2,7 +2,7 @@
 
 A plain-English guide to what Congress is doing, built for the general public. The name is a placeholder.
 
-The build plan and its phases are in `docs/PLAN.md`. Phases 0 (the data foundation) and 1 (My Congress: your members, bill and member pages, issues, the weekly digest and its email) are built. Phase 2 (legislation) is built: comparing the versions of a bill, the count of how far bills get, and the omnibus explorer. The explorer's matching of provisions to other bills only covers bills whose text is loaded; see `all-bill-texts` below. Phase 3 (money and influence) is built: each member has a page with campaign money, lobbying on their bills, House stock trades and their work in Congress, month by month. Phase 4 (member accountability) is started: each member has a page of the colleagues they sign on to bills with and vote the same way as. Hearing search and said versus voted are not built.
+The build plan and its phases are in `docs/PLAN.md`. Phases 0 (the data foundation) and 1 (My Congress: your members, bill and member pages, issues, the weekly digest and its email) are built. Phase 2 (legislation) is built: comparing the versions of a bill, the count of how far bills get, and the omnibus explorer. The explorer's matching of provisions to other bills only covers bills whose text is loaded; see `all-bill-texts` below. Phase 3 (money and influence) is built: each member has a page with campaign money, lobbying on their bills, House stock trades and their work in Congress, month by month. Phase 4 (member accountability) is partly built: each member has a page of the colleagues they sign on to bills with and vote the same way as, and a page of what they said on the floor about a bill beside how they voted on it. Hearing search is not built.
 
 ## Setup
 
@@ -13,7 +13,7 @@ pnpm install
 cp .env.example .env
 pnpm db:up            # Postgres on localhost:5433
 pnpm db:migrate
-pnpm ingest all       # about 10 minutes the first time, then about half an hour more for bill texts
+pnpm ingest all       # about 10 minutes the first time, then about 45 minutes more for floor remarks and bill texts
 pnpm dev              # http://localhost:3000
 ```
 
@@ -51,6 +51,7 @@ Ingestion flags:
 | `zip-districts` | Census Bureau district/ZCTA relationship file | ZIP code to district table |
 | `campaign-money` | [FEC bulk data](https://www.fec.gov/data/browse-data/?tab=bulk-data) | Contributions from PACs and other committees to each member's campaign, and each campaign's totals, for the election cycle that matches the Congress |
 | `house-trades` | [Clerk of the House financial disclosures](https://disclosures-clerk.house.gov/FinancialDisclosure) | Trades in periodic transaction reports that House members filed electronically |
+| `floor-remarks` | [Congressional Record](https://www.govinfo.gov/app/collection/crec) | A passage from what each member said on the floor in debates about a bill |
 | `bill-texts` | [GovInfo bill text](https://www.govinfo.gov/app/collection/bills) | The words of each published version, for bills with more than one version |
 | `omnibus` | Bill texts already stored | Splits each large law into provisions and finds bills that share their wording |
 | `all-bill-texts` | [GovInfo bill text](https://www.govinfo.gov/app/collection/bills) | The words of every bill, including those with one version. Not part of `all`: about 24,000 files and two hours for one Congress. Run it, then `omnibus` again, to match provisions against every bill |
@@ -71,6 +72,8 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/members/[id]/money` | Campaign money, lobbying reports naming their bills, House stock trades and work in Congress, month by month |
 | `/members/[id]/works-with` | The colleagues a member signs on to bills with, members of another party who vote the same way most often, and members of their own party who do so least often |
 | `/members/[id]/works-with/[other]` | Two members side by side: bills each signed on to for the other, and the latest roll calls where they voted differently |
+| `/members/[id]/said` | A member's own words about a bill, from the Congressional Record, beside their votes on the same bill |
+| `/bills/[id]/said` | What each member said about one bill on the floor, beside their votes on it |
 | `/bills/[id]/changes` | What was added, removed and reworded between two versions of a bill; `?from=ih&to=enr` picks the versions by GovInfo's stage code |
 | `/omnibus` | The largest laws, with a search across all their provisions; `?q=` searches |
 | `/omnibus/[id]` | One law split into its parts and provisions; `?part=N` opens a part, `?q=` searches the law |
@@ -129,4 +132,5 @@ tests/                    unit tests and saved source files used as fixtures
 - **Lobbying.** A report is linked to a bill when its text gives the bill's number, in the Congress sitting that year, and the bill had been introduced by the end of the quarter. Only the first report for each quarter is read, not amendments. A report does not say which members were lobbied or which side the client took.
 - **Timing, not cause.** The money page puts records on one calendar. Its wording describes dates only.
 - **Who they work with.** Counted for the sitting Congress only. Two members are compared on the roll calls where both voted yes or no; a colleague is left out when the two share fewer than 20 such roll calls, or fewer than a quarter of the member's own. Many roll calls pass with wide support, so shares are high even between members who often disagree. Cosponsors who withdrew their name are not counted. The page gives counts and does not rate anyone.
+- **Said and voted.** A debate in the Congressional Record is matched to a bill when the Record's own heading or opening paragraph for it names the bill. In the House every member's remarks in that debate count. A debate on the rule for taking up several bills is matched to the rule, not to each bill. Senators may speak on any subject while a bill is pending, so a senator's remarks (and statements printed in the Extensions of Remarks) count only where they name the bill by number or title, and the quotation starts there. The quotation is whole sentences, about 60 to 130 words, from the first turn of 75 words or more; motions and requests for consent are passed over, and letters and bill text a member had printed are left out. No model picks or judges the words, and the page does not say whether words and votes agree. Members may revise their remarks before the Record is printed. Days older than 30 days are not fetched again.
 - **Vote-to-bill links.** A vote is linked to a bill only when its measure is a bill in the database. The measure as written in the source is always kept in `Vote.measureRef`, so nominations and procedural votes are still described.

@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { VotesTable } from "@/components/votes-table";
 import { billLabel, castLabel, formatDay, formatMoment, ordinal, roleLabel, sanitizeSummary } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
-import { getBill, getBillLobbying, getDistrictMembers, getLawsSharingWording, getPlainSummary, getPositionsOnBill } from "@/lib/queries";
+import { countBillSaid, getBill, getBillLobbying, getDistrictMembers, getLawsSharingWording, getPlainSummary, getPositionsOnBill } from "@/lib/queries";
 
 const validId = (id: string) => /^\d{1,3}-[a-z]{1,7}-\d{1,5}$/.test(id);
 
@@ -55,6 +55,7 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
   const plain = await getPlainSummary(bill.id);
   const sharing = bill._count.provisions ? [] : await getLawsSharingWording(bill.id);
   const lobbying = await getBillLobbying(bill.id);
+  const speakers = await countBillSaid(bill.id);
   const crsNote = bill.summaryHtml && (
     <p className="meta">
       Summary by the Congressional Research Service, a nonpartisan office of the Library of Congress
@@ -193,6 +194,13 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
             {bill._count.texts >= 2 && (
               <p className="source label">
                 <Link href={`/bills/${bill.id}/changes`}>See what changed between versions</Link>
+              </p>
+            )}
+            {speakers > 0 && (
+              <p className="source label">
+                <Link href={`/bills/${bill.id}/said`}>
+                  What {speakers === 1 ? "one member" : `${speakers} members`} said about it on the floor
+                </Link>
               </p>
             )}
           </aside>

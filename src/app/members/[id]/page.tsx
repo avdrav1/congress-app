@@ -81,6 +81,10 @@ async function Member({ params }: { params: Promise<{ id: string }> }) {
             <Link className="btn btn--quiet" href={`/members/${m.bioguideId}/works-with`}>
               Who they work with
             </Link>
+            {" "}
+            <Link className="btn btn--quiet" href={`/members/${m.bioguideId}/said`}>
+              What they said and how they voted
+            </Link>
           </p>
         </div>
       </section>
