@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { Steps } from "@/components/steps";
 import { VotesTable } from "@/components/votes-table";
+import { STAGES } from "@/lib/funnel";
 import { billLabel, castLabel, formatDay, formatMoment, ordinal, roleLabel, sanitizeSummary } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
 import { countBillSaid, getBill, getBillLobbying, getDistrictMembers, getLawsSharingWording, getPlainSummary, getPositionsOnBill } from "@/lib/queries";
@@ -112,6 +114,7 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
               <dd>{bill._count.cosponsors}</dd>
             </div>
           </dl>
+          {bill.stage !== null && <Steps steps={STAGES.map((st, i) => ({ label: st.label, done: i <= bill.stage! }))} />}
           <p className="source label">
             <a href={bill.sourceUrl}>Full record on Congress.gov</a>
           </p>

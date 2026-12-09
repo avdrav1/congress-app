@@ -6,7 +6,7 @@ import { cacheLife } from "next/cache";
 import { congressRange, congressStartYear, currentCongress } from "./congress";
 import { db } from "./db";
 import { addDays, latestWeek, loadDigest, movedBills, parseWeek, weekKey } from "./digest";
-import { buildFunnel, LAWMAKING_TYPES, STAGE_CODES, type BillForFunnel } from "./funnel";
+import { buildFunnel, LAWMAKING_TYPES, STAGE_CODES, stageOf, type BillForFunnel } from "./funnel";
 import { areasFor } from "./issues";
 import { enactedDates } from "./laws";
 import { actionNamesCommittee, buildTimeline, countNear, giverKind, type GiverKind } from "./money";
@@ -45,6 +45,8 @@ const voteRow = {
   measureRef: true,
   yeas: true,
   nays: true,
+  present: true,
+  notVoting: true,
   sourceUrl: true,
   bill: { select: { id: true, type: true, number: true, title: true } },
 } as const;
@@ -159,7 +161,14 @@ export async function getBill(id: string) {
       _count: { select: { cosponsors: true, actions: true, texts: true, provisions: true } },
     },
   });
-  return bill;
+  if (!bill) return null;
+  // How far it got, for the measures that can become law; null for simple and concurrent resolutions.
+  let stage: number | null = null;
+  if ((LAWMAKING_TYPES as readonly string[]).includes(bill.type)) {
+    const coded = await db.billAction.findMany({ where: { billId: id, actionCode: { in: [...STAGE_CODES] } }, select: { actionCode: true } });
+    stage = stageOf(coded.flatMap((a) => (a.actionCode ? [a.actionCode] : [])), bill.lawNumber !== null);
+  }
+  return { ...bill, stage };
 }
 
 /** How the given members voted on each roll call about a bill. */

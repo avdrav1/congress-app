@@ -1,0 +1,12 @@
+[Unit]
+Description=Load the state bills and votes that changed since the last run
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=congress
+WorkingDirectory=/srv/congress-app
+# Needs OPENSTATES_API_KEY in .env. The key allows 10 requests a minute, so a busy day takes hours;
+# the job saves its place after every request, so a run that is cut off loses nothing.
+ExecStart=/usr/bin/pnpm ingest state-updates
+TimeoutStartSec=10h

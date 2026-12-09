@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { StateVotesTable } from "@/components/state-votes-table";
+import { Steps, type Step } from "@/components/steps";
 import { formatDay, stateName } from "@/lib/format";
 import { readStateDistricts } from "@/lib/location";
 import { chamberName, furthestStep, legislatorPath } from "@/lib/state-facts";
@@ -35,15 +36,21 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
   const leads = bill.sponsors.filter((s) => s.primary);
   const others = bill.sponsors.length - leads.length;
   const step = furthestStep(bill, legislature);
-  const steps = [
-    { label: `Passed the ${names.lower}`, date: bill.passedLowerDate },
-    { label: `Passed the ${names.upper}`, date: bill.passedUpperDate },
-    { label: "Signed by the governor", date: bill.signedDate },
-    { label: "Vetoed by the governor", date: bill.vetoedDate },
-    { label: "Became law", date: bill.becameLawDate },
-  ]
-    .filter((s): s is { label: string; date: Date } => s.date !== null)
-    .sort((a, b) => a.date.getTime() - b.date.getTime());
+  // The chamber it started in comes first. A step is filled only when the state recorded it.
+  const lower: Step = { label: `Passed the ${names.lower}`, done: !!bill.passedLowerDate, date: bill.passedLowerDate };
+  const upper: Step = { label: `Passed the ${names.upper}`, done: !!bill.passedUpperDate, date: bill.passedUpperDate };
+  const twoChambers = !!(legislature.upperName && legislature.lowerName);
+  const governor: Step =
+    bill.vetoedDate && !bill.signedDate
+      ? { label: "Vetoed by the governor", done: true, date: bill.vetoedDate }
+      : { label: "Signed by the governor", done: !!bill.signedDate, date: bill.signedDate };
+  const steps: Step[] = [
+    { label: "Introduced", done: true, date: bill.introducedDate },
+    ...(twoChambers ? (bill.chamber === "upper" ? [upper, lower] : [lower, upper]) : []),
+    // Resolutions seldom go to the governor, so that step is shown for them only when it happened.
+    ...(bill.kind === "bill" || governor.done ? [governor] : []),
+    ...(bill.becameLawDate ? [{ label: "Became law", done: true, date: bill.becameLawDate }] : []),
+  ];
 
   return (
     <>
@@ -105,6 +112,8 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
               <dd>{others}</dd>
             </div>
           </dl>
+          <Steps steps={steps} />
+          <p className="source meta">Only steps the state recorded are filled in. A missing step may simply not be labeled in the record.</p>
           <p className="source label">
             {bill.sourceUrl && <a href={bill.sourceUrl}>Full record at the {legislature.name}</a>}
             {bill.sourceUrl && bill.text?.url && " · "}
@@ -113,25 +122,6 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
           {bill.kind !== "bill" && <p className="source meta">This is a {bill.kind}, not a bill. Many resolutions honor a person or mark an occasion and change no law.</p>}
         </div>
       </section>
-
-      {steps.length > 0 && (
-        <section className="section">
-          <div className="container opens">
-            <div className="head">
-              <h2>How far it got</h2>
-              <p className="lead">Only steps the state recorded are listed. A missing step may simply not be labeled in the record.</p>
-            </div>
-            <ul className="rows">
-              {steps.map((s) => (
-                <li key={s.label}>
-                  <span className="rows__title">{s.label}</span>
-                  <time className="rows__when meta">{formatDay(s.date)}</time>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      )}
 
       {bill.votes.length > 0 && (
         <section className="section">

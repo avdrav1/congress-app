@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { billLabel, castLabel, formatMoment, votePage } from "@/lib/format";
+import { CastMark, SplitBar, SplitLegend, toneOfCast } from "./vote-marks";
 
 export interface VoteRow {
   id: string;
@@ -12,6 +13,8 @@ export interface VoteRow {
   measureRef: string | null;
   yeas: number;
   nays: number;
+  present?: number;
+  notVoting?: number;
   sourceUrl: string;
   bill: { id: string; type: string; number: number; title: string } | null;
   positions?: { memberId: string; cast: string; rawCast: string }[];
@@ -87,7 +90,14 @@ export function VotesTable({
                   const p = v.positions?.find((x) => x.memberId === c.id);
                   return (
                     <td className="cast" key={c.id} data-label={c.label}>
-                      {p ? castLabel(p.cast, p.rawCast) : <span className="meta">Not in this chamber</span>}
+                      {p ? (
+                        <>
+                          <CastMark tone={toneOfCast(p.cast)} />
+                          {castLabel(p.cast, p.rawCast)}
+                        </>
+                      ) : (
+                        <span className="meta">Not in this chamber</span>
+                      )}
                     </td>
                   );
                 })
@@ -98,6 +108,7 @@ export function VotesTable({
                   </td>
                   <td className="cast num" data-label="Yes and no">
                     {v.yeas} to {v.nays}
+                    <SplitBar yes={v.yeas} no={v.nays} other={(v.present ?? 0) + (v.notVoting ?? 0)} />
                   </td>
                 </>
               )}
@@ -105,6 +116,7 @@ export function VotesTable({
           ))}
         </tbody>
       </table>
+      {!columns && votes.length > 0 && <SplitLegend other="Present or did not vote" />}
     </div>
   );
 }

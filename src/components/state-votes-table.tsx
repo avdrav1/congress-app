@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { formatDay } from "@/lib/format";
 import { stateCastLabel } from "@/lib/state-facts";
+import { CastMark, SplitBar, SplitLegend, toneOfCast } from "./vote-marks";
 
 export interface StateVoteRow {
   id: string;
@@ -78,7 +79,14 @@ export function StateVotesTable({
                   const p = v.positions?.find((x) => x.legislatorId === c.id);
                   return (
                     <td className="cast" key={c.id} data-label={c.label}>
-                      {p ? stateCastLabel(p.cast) : <span className="meta">Not in this chamber</span>}
+                      {p ? (
+                        <>
+                          <CastMark tone={toneOfCast(p.cast)} />
+                          {stateCastLabel(p.cast)}
+                        </>
+                      ) : (
+                        <span className="meta">Not in this chamber</span>
+                      )}
                     </td>
                   );
                 })
@@ -89,6 +97,7 @@ export function StateVotesTable({
                   </td>
                   <td className="cast num" data-label="Yes and no">
                     {v.yes} to {v.no}
+                    <SplitBar yes={v.yes} no={v.no} other={v.other} />
                   </td>
                 </>
               )}
@@ -96,6 +105,7 @@ export function StateVotesTable({
           ))}
         </tbody>
       </table>
+      {!columns && votes.length > 0 && <SplitLegend other="Neither: absent, excused or abstained" />}
     </div>
   );
 }

@@ -52,7 +52,7 @@ sudo -u congress pnpm install --frozen-lockfile
 sed "s/DOMAIN/${DOMAIN}/g" deploy/Caddyfile > /etc/caddy/Caddyfile
 cp deploy/*.service deploy/*.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now congress-ingest.timer congress-digest.timer congress-backup.timer
+systemctl enable --now congress-ingest.timer congress-digest.timer congress-backup.timer congress-states.timer
 systemctl reload caddy
 
 echo "Server prepared. Next: restore the database, then run deploy/release.sh (see the README)."

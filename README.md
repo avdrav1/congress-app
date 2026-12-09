@@ -140,7 +140,7 @@ The app runs on one small server: the site, Postgres, the downloaded source file
    - on the server: `docker compose exec -T db pg_restore -U congress -d congress --no-owner < congress.dump`.
 4. As the `congress` user: `bash deploy/release.sh`. It pulls the code, applies migrations, builds, and restarts the site. Run it again for every later release. The first time, also run `sudo systemctl enable --now congress-web` as root.
 
-What runs by itself afterwards: `congress-ingest.timer` loads new data daily at 09:00 UTC and then writes summaries for new bills; `congress-digest.timer` sends the weekly email on Mondays at 14:00 UTC; `congress-backup.timer` dumps the database nightly to `data/backups/` and keeps seven. Copy those backups somewhere off the server. `journalctl -u congress-ingest` shows a job's output.
+What runs by itself afterwards: `congress-ingest.timer` loads new data daily at 09:00 UTC and then writes summaries for new bills; `congress-states.timer` loads state legislature changes daily at 11:00 UTC (it needs `OPENSTATES_API_KEY`); `congress-digest.timer` sends the weekly email on Mondays at 14:00 UTC; `congress-backup.timer` dumps the database nightly to `data/backups/` and keeps three. Copy those backups somewhere off the server. `journalctl -u congress-ingest` shows a job's output.
 
 ## Weekly digest by email
 
