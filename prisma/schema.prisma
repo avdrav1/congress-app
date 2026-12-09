@@ -700,3 +700,198 @@ model LawSpendingRead {
   codes  String[]
   readAt DateTime
 }
+
+// ---------------------------------------------------------------------------
+// State legislatures. Kept in their own tables, apart from Congress: the
+// records are shaped differently (sessions, not Congresses; yes, no and
+// "other"; legislators without a national id) and come from one source, the
+// Open States project.
+// ---------------------------------------------------------------------------
+
+/// A state whose legislature has been loaded.
+model StateLegislature {
+  /// Two-letter postal code, e.g. "GA".
+  state          String   @id
+  /// The legislature's own name, e.g. "Georgia General Assembly".
+  name           String
+  /// What each chamber is called there, e.g. "Senate" and "House"; null where a chamber does not exist.
+  upperName      String?
+  lowerName      String?
+  url            String?
+  /// Open States' id for the state.
+  jurisdictionId String   @unique
+  loadedAt       DateTime
+  /// The latest change Open States had made to any bill here when the data was last read. Updates ask for what changed after it.
+  dataThrough    DateTime?
+
+  sessions    StateSession[]
+  legislators StateLegislator[]
+}
+
+model StateSession {
+  /// "{state}-{identifier}", lower case, e.g. "ga-2025_26".
+  id          String           @id
+  state       String
+  legislature StateLegislature @relation(fields: [state], references: [state], onDelete: Cascade)
+  /// The session as Open States names it, e.g. "2025_26".
+  identifier  String
+  name        String
+  /// A special session is called for a set purpose, outside the regular calendar.
+  special     Boolean          @default(false)
+  startDate   DateTime?        @db.Date
+  endDate     DateTime?        @db.Date
+  active      Boolean          @default(false)
+
+  bills StateBill[]
+  votes StateVote[]
+
+  @@index([state, startDate])
+}
+
+/// Someone who serves or has served in a state legislature. Chamber and
+/// district describe the seat they hold now; both are null for someone who has left.
+model StateLegislator {
+  /// Open States' id for the person, e.g. "ocd-person/4b16…".
+  id          String           @id
+  state       String
+  legislature StateLegislature @relation(fields: [state], references: [state], onDelete: Cascade)
+  name        String
+  givenName   String?
+  familyName  String?
+  party       String?
+  /// "upper" or "lower".
+  chamber     String?
+  /// A number in most states, a name in a few ("Chittenden-3"), so kept as text.
+  district    String?
+  /// "Senator", "Representative", "Delegate", "Assemblymember"…
+  title       String?
+  inOffice    Boolean          @default(false)
+  email       String?
+  imageUrl    String?
+
+  sponsored StateBillSponsor[]
+  positions StateVotePosition[]
+
+  @@index([state, chamber, district, inOffice])
+}
+
+model StateBill {
+  /// "{session id}-{identifier}", lower case with no spaces, e.g. "ga-2025_26-hb651".
+  id               String       @id
+  /// Open States' id for the bill.
+  ocdId            String       @unique
+  state            String
+  sessionId        String
+  session          StateSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  /// As the state writes it: "HB 651".
+  identifier       String
+  title            String
+  /// "bill", "resolution", "joint resolution", "constitutional amendment"…
+  kind             String
+  /// The chamber it started in: "upper" or "lower".
+  chamber          String?
+  subjects         String[]
+  introducedDate   DateTime?    @db.Date
+  latestActionDate DateTime?    @db.Date
+  latestActionText String?
+  /// When each chamber passed it, the governor signed or vetoed it, or it became law; null if that has not happened.
+  passedLowerDate  DateTime?    @db.Date
+  passedUpperDate  DateTime?    @db.Date
+  signedDate       DateTime?    @db.Date
+  vetoedDate       DateTime?    @db.Date
+  becameLawDate    DateTime?    @db.Date
+  /// The bill's page on the state's own site.
+  sourceUrl        String?
+
+  actions  StateBillAction[]
+  sponsors StateBillSponsor[]
+  votes    StateVote[]
+  text     StateBillText?
+
+  @@index([state, latestActionDate])
+  @@index([sessionId, kind])
+}
+
+model StateBillAction {
+  id      Int       @id @default(autoincrement())
+  billId  String
+  bill    StateBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// Position in the bill's history, oldest first.
+  seq     Int
+  date    DateTime  @db.Date
+  text    String
+  /// Open States' labels for the step: "introduction", "passage", "executive-signature"… Often empty.
+  kinds   String[]
+  /// Where it happened: "upper", "lower" or "executive".
+  chamber String?
+
+  @@index([billId, seq])
+}
+
+model StateBillSponsor {
+  id           Int              @id @default(autoincrement())
+  billId       String
+  bill         StateBill        @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// The name as the state printed it.
+  name         String
+  /// Set when the name is matched to a legislator; a committee or an unmatched name has none.
+  legislatorId String?
+  legislator   StateLegislator? @relation(fields: [legislatorId], references: [id], onDelete: SetNull)
+  /// The lead sponsor, as opposed to someone who signed on.
+  primary      Boolean          @default(false)
+
+  @@index([billId])
+  @@index([legislatorId])
+}
+
+/// The words of a bill, from the latest version Open States has read. One per bill.
+model StateBillText {
+  billId String    @id
+  bill   StateBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// The state's document the words were taken from.
+  url    String?
+  text   String
+}
+
+model StateVote {
+  /// Open States' id for the vote, e.g. "ocd-vote/3735…".
+  id        String       @id
+  state     String
+  sessionId String
+  session   StateSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  billId    String?
+  bill      StateBill?   @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// "upper" or "lower".
+  chamber   String?
+  votedAt   DateTime     @db.Date
+  /// What was voted on, as the state recorded it: "PASSAGE", "Agree to Senate Substitute".
+  motion    String
+  /// Open States' labels: "passage", "amendment", "veto-override". Often empty.
+  kinds     String[]
+  passed    Boolean
+  yes       Int
+  no        Int
+  /// Absent, excused, abstaining and anything else that is neither yes nor no.
+  other     Int
+
+  positions StateVotePosition[]
+
+  @@index([billId])
+  @@index([state, votedAt])
+}
+
+model StateVotePosition {
+  id           Int              @id @default(autoincrement())
+  voteId       String
+  vote         StateVote        @relation(fields: [voteId], references: [id], onDelete: Cascade)
+  /// Set when the printed name is matched to a legislator. Older sessions often have only a surname.
+  legislatorId String?
+  legislator   StateLegislator? @relation(fields: [legislatorId], references: [id], onDelete: SetNull)
+  /// The name as printed on the vote.
+  voterName    String
+  /// "yes", "no" or "other".
+  cast         String
+
+  @@index([voteId])
+  @@index([legislatorId])
+}

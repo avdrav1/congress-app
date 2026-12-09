@@ -3,11 +3,14 @@ import { Suspense } from "react";
 import { BillRows } from "@/components/bill-rows";
 import { IssuePicker } from "@/components/issue-picker";
 import { LookupForm } from "@/components/lookup-form";
+import { StateVotesTable } from "@/components/state-votes-table";
 import { VotesTable } from "@/components/votes-table";
-import { billLabel, districtLabel, formatDay, roleLabel, seatLabel } from "@/lib/format";
+import { billLabel, districtLabel, formatDay, roleLabel, seatLabel, stateName } from "@/lib/format";
 import { issueLabels } from "@/lib/issues";
-import { readDistrict, readIssues } from "@/lib/location";
+import { readDistrict, readIssues, readStateDistricts } from "@/lib/location";
 import { getDistrictMembers, getHeadlines, getIssueBills, getLatestLaws, getLatestVotes, getLatestVotesFor } from "@/lib/queries";
+import { chamberName, legislatorPath, stateDistrictLabel } from "@/lib/state-facts";
+import { getStateLatestVotesFor, getYourStateLegislators } from "@/lib/state-queries";
 import { clearDistrict } from "./actions";
 
 export default function Home() {
@@ -31,7 +34,9 @@ async function Opening() {
           <div className="container hero__grid">
             <div>
               <h1>How did your Congress vote?</h1>
-              <p className="lead">Find your representative and senators, and read their record in plain English.</p>
+              <p className="lead">
+                Find your representative and senators, and your state legislators, and read their record in plain English.
+              </p>
             </div>
             <div className="hero__counter">
               <LookupForm />
@@ -102,7 +107,82 @@ async function Opening() {
           </div>
         </section>
       )}
+      <YourStateLegislators state={district.state} />
       <YourIssues />
+    </>
+  );
+}
+
+/** The visitor's state senator and representative, with how they voted lately. Needs an address: a ZIP code cannot place state districts. */
+async function YourStateLegislators({ state }: { state: string }) {
+  const where = await readStateDistricts();
+  const place = stateName(state);
+  if (!where) {
+    return (
+      <section className="section">
+        <div className="container opens">
+          <div className="head">
+            <h2>Your state legislators</h2>
+          </div>
+          <p className="note">
+            A ZIP code is enough to find your members of Congress, but not your state legislators. Choose &ldquo;Change location&rdquo; above and
+            enter your street address to see who represents you in the {place} legislature.
+          </p>
+        </div>
+      </section>
+    );
+  }
+  const yours = await getYourStateLegislators(where.state, where.upper, where.lower);
+  if (!yours) return null;
+  const { legislature, legislators } = yours;
+  const votes = legislators.length ? await getStateLatestVotesFor(legislators.map((l) => l.id)) : [];
+  return (
+    <>
+      <section className="section">
+        <div className="container opens">
+          <div className="head">
+            <h2>Your state legislators</h2>
+            <p className="lead">Who represents your address in the {legislature.name}.</p>
+          </div>
+          {legislators.length ? (
+            <ul className="members">
+              {legislators.map((l) => (
+                <li key={l.id}>
+                  <span className="members__name">
+                    <Link href={legislatorPath(l.id)}>{l.name}</Link>
+                  </span>
+                  <span className="members__seat">
+                    {l.title ?? "Legislator"}, {chamberName(place, legislature, l.chamber)}, {stateDistrictLabel(l.district)}
+                    <br />
+                    <span className="meta">{l.party}</span>
+                  </span>
+                  <span className="members__contact label">{l.email && <a href={`mailto:${l.email}`}>{l.email}</a>}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="note">
+              No sitting legislator is on record for your districts. A seat may be vacant, or the district&rsquo;s name may be written differently in
+              the two sources this site matches.
+            </p>
+          )}
+        </div>
+      </section>
+      {votes.length > 0 && (
+        <section className="section">
+          <div className="container opens">
+            <div className="head">
+              <h2>How they voted lately</h2>
+              <p className="lead">The latest floor roll calls in the {legislature.name}, newest first.</p>
+            </div>
+            <StateVotesTable
+              votes={votes}
+              columns={legislators.map((l) => ({ id: l.id, label: l.name }))}
+              chamberNames={{ upper: legislature.upperName ?? "Senate", lower: legislature.lowerName ?? "House" }}
+            />
+          </div>
+        </section>
+      )}
     </>
   );
 }

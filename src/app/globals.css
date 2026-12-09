@@ -91,7 +91,7 @@ a:hover { text-decoration-color: var(--color-accent); }
 .members__name a { text-decoration: none; }
 .members__name a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-decoration-color: var(--color-accent); }
 .members__seat { grid-column: 7 / span 4; font-size: var(--text-lead); color: var(--color-ink); }
-.members__contact { grid-column: 11 / span 2; text-align: right; }
+.members__contact { grid-column: 11 / span 2; text-align: right; overflow-wrap: anywhere; }
 .vacant { color: var(--color-muted); }
 
 /* Tables: horizontal rules only */

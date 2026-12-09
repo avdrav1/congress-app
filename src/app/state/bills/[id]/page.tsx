@@ -1,0 +1,210 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { StateVotesTable } from "@/components/state-votes-table";
+import { formatDay, stateName } from "@/lib/format";
+import { readStateDistricts } from "@/lib/location";
+import { chamberName, furthestStep, legislatorPath } from "@/lib/state-facts";
+import { getStateBill, getStatePositionsOnBill, getYourStateLegislators } from "@/lib/state-queries";
+
+const validId = (id: string) => /^[a-z]{2}-[a-z0-9_]{1,60}-[a-z0-9-]{1,60}$/.test(id);
+const load = (id: string) => (validId(id) ? getStateBill(id) : null);
+
+export async function generateMetadata({ params }: PageProps<"/state/bills/[id]">): Promise<Metadata> {
+  const { id } = await params;
+  const bill = await load(id);
+  return { title: bill ? `${bill.identifier}, ${stateName(bill.state)}` : "Bill not found" };
+}
+
+export default function StateBillPage({ params }: PageProps<"/state/bills/[id]">) {
+  return (
+    <Suspense fallback={<div className="skeleton" aria-busy="true" />}>
+      <Bill params={params} />
+    </Suspense>
+  );
+}
+
+async function Bill({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const bill = await load(id);
+  if (!bill) notFound();
+  const place = stateName(bill.state);
+  const legislature = bill.session.legislature;
+  const names = { upper: legislature.upperName ?? "Senate", lower: legislature.lowerName ?? "House" };
+  const leads = bill.sponsors.filter((s) => s.primary);
+  const others = bill.sponsors.length - leads.length;
+  const step = furthestStep(bill, legislature);
+  const steps = [
+    { label: `Passed the ${names.lower}`, date: bill.passedLowerDate },
+    { label: `Passed the ${names.upper}`, date: bill.passedUpperDate },
+    { label: "Signed by the governor", date: bill.signedDate },
+    { label: "Vetoed by the governor", date: bill.vetoedDate },
+    { label: "Became law", date: bill.becameLawDate },
+  ]
+    .filter((s): s is { label: string; date: Date } => s.date !== null)
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+
+  return (
+    <>
+      <section className="section section--first record-head record-head--bill">
+        <div className="container">
+          <div className="head">
+            <h1>{bill.title}</h1>
+            <p className="lead">
+              {bill.identifier}, {legislature.name}, {bill.session.name}
+            </p>
+          </div>
+          <dl className="facts">
+            <div>
+              <dt>Where it stands</dt>
+              <dd className="plain">
+                {step ?? bill.latestActionText ?? "No action recorded yet"}
+                {step && bill.latestActionText && (
+                  <>
+                    <br />
+                    <span className="meta">Latest action: {bill.latestActionText}</span>
+                  </>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Introduced</dt>
+              <dd className="plain">
+                {formatDay(bill.introducedDate) || "Not recorded"}
+                {bill.chamber && (
+                  <>
+                    <br />
+                    <span className="meta">in the {chamberName(place, legislature, bill.chamber)}</span>
+                  </>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>{leads.length === 1 ? "Lead sponsor" : "Lead sponsors"}</dt>
+              <dd className="plain">
+                {leads.length
+                  ? leads.slice(0, 4).map((s, i) => (
+                      <span key={i}>
+                        {i > 0 && <br />}
+                        {s.legislator ? <Link href={legislatorPath(s.legislator.id)}>{s.legislator.name}</Link> : s.name}
+                        {s.legislator?.party && <span className="meta"> {s.legislator.party}</span>}
+                      </span>
+                    ))
+                  : "Not recorded"}
+                {leads.length > 4 && (
+                  <>
+                    <br />
+                    <span className="meta">and {leads.length - 4} more</span>
+                  </>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Other sponsors</dt>
+              <dd>{others}</dd>
+            </div>
+          </dl>
+          <p className="source label">
+            {bill.sourceUrl && <a href={bill.sourceUrl}>Full record at the {legislature.name}</a>}
+            {bill.sourceUrl && bill.text?.url && " · "}
+            {bill.text?.url && <a href={bill.text.url}>Read the text</a>}
+          </p>
+          {bill.kind !== "bill" && <p className="source meta">This is a {bill.kind}, not a bill. Many resolutions honor a person or mark an occasion and change no law.</p>}
+        </div>
+      </section>
+
+      {steps.length > 0 && (
+        <section className="section">
+          <div className="container opens">
+            <div className="head">
+              <h2>How far it got</h2>
+              <p className="lead">Only steps the state recorded are listed. A missing step may simply not be labeled in the record.</p>
+            </div>
+            <ul className="rows">
+              {steps.map((s) => (
+                <li key={s.label}>
+                  <span className="rows__title">{s.label}</span>
+                  <time className="rows__when meta">{formatDay(s.date)}</time>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {bill.votes.length > 0 && (
+        <section className="section">
+          <div className="container opens">
+            <div className="head">
+              <h2>Votes on this {bill.kind === "bill" ? "bill" : "measure"}</h2>
+              <p className="lead">Each floor roll call on record. Committee votes are not collected.</p>
+            </div>
+            <StateVotesTable votes={bill.votes} chamberNames={names} hideMeasure />
+            <Suspense fallback={null}>
+              <YourLegislators billId={bill.id} state={bill.state} names={names} />
+            </Suspense>
+          </div>
+        </section>
+      )}
+
+      <section className="section section--wide">
+        <div className="container opens split">
+          <div className="split__main">
+            <h2 className="side-head">What has happened so far</h2>
+            {bill.actions.length ? (
+              <ol className="timeline">
+                {bill.actions.map((a, i) => (
+                  <li key={i}>
+                    <time dateTime={a.date.toISOString()}>{formatDay(a.date)}</time>
+                    {a.text}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="note">No action is on record.</p>
+            )}
+            {bill._count.actions > bill.actions.length && (
+              <p className="source meta">
+                Showing the latest of {bill._count.actions} recorded actions.
+                {bill.sourceUrl && (
+                  <>
+                    {" "}
+                    <a href={bill.sourceUrl}>See all of them at the {legislature.name}</a>
+                  </>
+                )}
+              </p>
+            )}
+            <p className="source meta">
+              Collected by <a href="https://open.pluralpolicy.com/">Open States</a> from the legislature&rsquo;s own site
+              {legislature.dataThrough ? `, as of ${formatDay(legislature.dataThrough)}` : ""}.
+            </p>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** How the visitor's own state legislators voted on this bill, when their districts are known and in this state. */
+async function YourLegislators({ billId, state, names }: { billId: string; state: string; names: { upper: string; lower: string } }) {
+  const where = await readStateDistricts();
+  if (!where) {
+    return (
+      <p className="source note">
+        <Link href="/">Look up your address</Link> to see how your own state legislators voted on this.
+      </p>
+    );
+  }
+  if (where.state !== state) return null;
+  const yours = await getYourStateLegislators(where.state, where.upper, where.lower);
+  if (!yours?.legislators.length) return null;
+  const votes = await getStatePositionsOnBill(billId, yours.legislators.map((l) => l.id));
+  if (!votes.length) return <p className="source note">None of your state legislators has a recorded vote on this.</p>;
+  return (
+    <>
+      <h3 className="side-head">How your state legislators voted</h3>
+      <StateVotesTable votes={votes} columns={yours.legislators.map((l) => ({ id: l.id, label: l.name }))} chamberNames={names} hideMeasure />
+    </>
+  );
+}

@@ -5,11 +5,11 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { currentCongress } from "@/lib/congress";
 import { db } from "@/lib/db";
-import { lookupAddress, lookupZip, type District } from "@/lib/district";
+import { lookupAddress, lookupZip, type District, type StateDistricts } from "@/lib/district";
 import { confirmationMail, sendMail } from "@/lib/email";
 import { STATE_NAMES, districtLabel } from "@/lib/format";
 import { cleanIssues } from "@/lib/issues";
-import { DISTRICT_COOKIE, ISSUES_COOKIE, encodeDistrict, readDistrict, readIssues } from "@/lib/location";
+import { DISTRICT_COOKIE, ISSUES_COOKIE, STATE_DISTRICTS_COOKIE, encodeDistrict, encodeStateDistricts, readDistrict, readIssues } from "@/lib/location";
 
 export interface LookupState {
   error?: string;
@@ -18,14 +18,19 @@ export interface LookupState {
   query?: string;
 }
 
-async function saveDistrict(d: District): Promise<void> {
-  (await cookies()).set(DISTRICT_COOKIE, encodeDistrict(d), {
+/** Saves the congressional district, and the state districts when an address gave them; a ZIP code clears any saved before. */
+async function saveDistrict(d: District, stateDistricts: StateDistricts | null = null): Promise<void> {
+  const jar = await cookies();
+  const options = {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     maxAge: 60 * 60 * 24 * 365,
     path: "/",
-  });
+  } as const;
+  jar.set(DISTRICT_COOKIE, encodeDistrict(d), options);
+  if (stateDistricts && (stateDistricts.upper || stateDistricts.lower)) jar.set(STATE_DISTRICTS_COOKIE, encodeStateDistricts(stateDistricts), options);
+  else jar.delete(STATE_DISTRICTS_COOKIE);
 }
 
 export async function findDistrict(_prev: LookupState, formData: FormData): Promise<LookupState> {
@@ -34,6 +39,7 @@ export async function findDistrict(_prev: LookupState, formData: FormData): Prom
   const congress = currentCongress();
 
   let found: District | null = null;
+  let stateDistricts: StateDistricts | null = null;
   const zip = /^(\d{5})(-\d{4})?$/.exec(query);
   if (zip) {
     const candidates = await lookupZip(db, zip[1], congress);
@@ -45,16 +51,19 @@ export async function findDistrict(_prev: LookupState, formData: FormData): Prom
     }
     found = candidates[0];
   } else {
+    let match;
     try {
-      found = await lookupAddress(query, congress);
+      match = await lookupAddress(query, congress);
     } catch {
       return { query, error: "The address service did not respond. Try again, or enter a ZIP code." };
     }
-    if (!found) {
+    if (!match) {
       return { query, error: "That address could not be placed. Check the street, city and state, or enter a ZIP code." };
     }
+    found = match;
+    stateDistricts = match.stateDistricts;
   }
-  await saveDistrict({ state: found.state, district: found.district });
+  await saveDistrict({ state: found.state, district: found.district }, stateDistricts);
   redirect("/");
 }
 
@@ -67,7 +76,9 @@ export async function chooseDistrict(formData: FormData): Promise<void> {
 }
 
 export async function clearDistrict(): Promise<void> {
-  (await cookies()).delete(DISTRICT_COOKIE);
+  const jar = await cookies();
+  jar.delete(DISTRICT_COOKIE);
+  jar.delete(STATE_DISTRICTS_COOKIE);
   redirect("/");
 }
 

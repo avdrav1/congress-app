@@ -12,6 +12,7 @@ import "dotenv/config";
 import { currentCongress } from "../lib/congress";
 import { db } from "../lib/db";
 import { lawRulesJob, lawSpendingJob } from "./jobs/after-law";
+import { stateJob, stateUpdatesJob } from "./jobs/states";
 import { allBillTextsJob, billTextsJob } from "./jobs/bill-texts";
 import { billsJob } from "./jobs/bills";
 import { campaignMoneyJob } from "./jobs/campaign-money";
@@ -43,6 +44,8 @@ const JOBS: Record<string, Job> = {
   hearings: hearingsJob,
   "law-rules": lawRulesJob,
   "law-spending": lawSpendingJob,
+  state: stateJob,
+  "state-updates": stateUpdatesJob,
 };
 // Bill texts come near the end: thousands of small files that only the omnibus job waits on.
 const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "campaign-money", "house-trades", "floor-remarks", "hearings", "law-rules", "law-spending", "bill-texts", "omnibus"];
@@ -54,7 +57,7 @@ function usage(): never {
 
 async function main() {
   const args = process.argv.slice(2);
-  const name = args.find((a) => !a.startsWith("--"));
+  const name = args.find((a, i) => !a.startsWith("--") && !/^--(congress|state|since)$/.test(args[i - 1] ?? ""));
   if (!name || (name !== "all" && !JOBS[name])) usage();
 
   let congress = currentCongress();
@@ -63,8 +66,13 @@ async function main() {
     congress = Number(args[ci + 1]);
     if (!Number.isInteger(congress) || congress < 1) usage();
   }
+  const value = (flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
+  const since = value("--since") ? Number(value("--since")) : undefined;
+  if (since !== undefined && !(Number.isInteger(since) && since > 1900)) usage();
   const opts = {
     congress,
+    state: value("--state")?.toUpperCase(),
+    since,
     reparse: args.includes("--reparse"),
     offline: args.includes("--offline"),
     log: (m: string) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`),

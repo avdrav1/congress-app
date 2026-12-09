@@ -31,7 +31,7 @@ export function LookupForm() {
           </button>
         </div>
         <p id={helpId} className="lookup__help label" role={state.error ? "alert" : undefined}>
-          {state.error ?? (state.choices ? "That ZIP code covers more than one district. Choose yours." : "Used once to find your district, then discarded.")}
+          {state.error ?? (state.choices ? "That ZIP code covers more than one district. Choose yours." : "Used once to find your districts, then discarded. A street address also finds your state legislators.")}
         </p>
       </form>
       {state.choices && (

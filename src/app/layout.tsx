@@ -88,10 +88,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 <li>
                   <a href="https://www.usaspending.gov/">Spending, USAspending.gov</a>
                 </li>
+                <li>
+                  <a href="https://open.pluralpolicy.com/">State legislatures, Open States</a>
+                </li>
               </ul>
             </div>
             <p className="legal label">
-              Not affiliated with Congress or any party. Your address is used once to find your district and is never stored.
+              Not affiliated with Congress or any party. Your address is used once to find your districts and is never stored.
             </p>
           </div>
         </footer>

@@ -1,0 +1,201 @@
+import { describe, expect, it } from "vitest";
+import { billKind, castOf, dayOf, milestones, readerUrl, stateBillId, stateOfJurisdiction, stateSessionId, tally } from "../src/ingest/parsers/openstates";
+
+const day = (s: string) => new Date(`${s}T00:00:00Z`);
+
+describe("Open States records", () => {
+  it("reads the state from a jurisdiction id and ignores cities", () => {
+    expect(stateOfJurisdiction("ocd-jurisdiction/country:us/state:ga/government")).toBe("GA");
+    expect(stateOfJurisdiction("ocd-jurisdiction/country:us/district:dc/government")).toBe("DC");
+    expect(stateOfJurisdiction("ocd-jurisdiction/country:us/territory:pr/government")).toBe("PR");
+    expect(stateOfJurisdiction("ocd-jurisdiction/country:us/state:ga/place:atlanta/government")).toBeNull();
+  });
+
+  it("makes ids that are safe in a web address", () => {
+    expect(stateSessionId("GA", "2025_26")).toBe("ga-2025_26");
+    expect(stateSessionId("NY", "2025-2026")).toBe("ny-2025_2026");
+    expect(stateBillId("ga-2025_26", "HB 651")).toBe("ga-2025_26-hb651");
+    expect(stateBillId("ca-20252026", "ACA 8")).toBe("ca-20252026-aca8");
+    expect(stateBillId("mn-2025_26", "HF 12/SF 9")).toBe("mn-2025_26-hf12sf9");
+  });
+
+  it("reads dates written with or without a time", () => {
+    expect(dayOf("2026-06-23")).toEqual(day("2026-06-23"));
+    expect(dayOf("2026-06-23T13:00:00+00:00")).toEqual(day("2026-06-23"));
+    expect(dayOf("")).toBeNull();
+    expect(dayOf(null)).toBeNull();
+    expect(dayOf("2026-13-40")).toBeNull();
+  });
+
+  it("names the kind of measure", () => {
+    expect(billKind(["resolution"])).toBe("resolution");
+    expect(billKind(["bill", "appropriation"])).toBe("bill");
+    expect(billKind([])).toBe("bill");
+    expect(billKind(null)).toBe("bill");
+  });
+
+  it("keeps yes and no and calls the rest other", () => {
+    expect(castOf("yes")).toBe("yes");
+    expect(castOf("no")).toBe("no");
+    for (const option of ["other", "absent", "excused", "abstain", "not voting"]) expect(castOf(option)).toBe("other");
+    expect(tally([{ option: "yes", value: 156 }, { option: "no", value: 14 }, { option: "absent", value: 4 }, { option: "excused", value: 2 }])).toEqual({ yes: 156, no: 14, other: 6 });
+    expect(tally([])).toEqual({ yes: 0, no: 0, other: 0 });
+  });
+
+  it("reads how far a bill got from its actions, and infers nothing", () => {
+    const steps = [
+      { date: day("2025-02-26"), kinds: ["introduction"], chamber: "lower" },
+      { date: day("2025-03-06"), kinds: ["passage", "reading-3"], chamber: "lower" },
+      { date: day("2025-04-02"), kinds: ["passage"], chamber: "upper" },
+      { date: day("2025-04-04"), kinds: ["passage"], chamber: "lower" },
+      { date: day("2025-05-14"), kinds: ["executive-signature"], chamber: "executive" },
+      { date: day("2026-07-01"), kinds: [], chamber: null },
+    ];
+    expect(milestones(steps)).toEqual({
+      passedLowerDate: day("2025-03-06"),
+      passedUpperDate: day("2025-04-02"),
+      signedDate: day("2025-05-14"),
+      vetoedDate: null,
+      becameLawDate: null,
+    });
+    expect(milestones([{ date: day("2025-05-01"), kinds: ["executive-veto"], chamber: "executive" }]).vetoedDate).toEqual(day("2025-05-01"));
+    expect(milestones([])).toEqual({ passedLowerDate: null, passedUpperDate: null, signedDate: null, vetoedDate: null, becameLawDate: null });
+  });
+
+  it("picks the bill's page for readers over web-service addresses", () => {
+    expect(
+      readerUrl([
+        "http://webservices.legis.ga.gov/GGAServices/Members/Service.svc?wsdl",
+        "http://webservices.legis.ga.gov/GGAServices/Legislation/Service.svc?wsdl",
+        "https://www.legis.ga.gov/legislation/70850",
+      ]),
+    ).toBe("https://www.legis.ga.gov/legislation/70850");
+    expect(readerUrl(["https://www.legis.ga.gov/api/legislation/document/20252026/249092"])).toBeNull();
+    expect(readerUrl([])).toBeNull();
+  });
+});
+
+import { billFromApi } from "../src/ingest/parsers/openstates";
+
+describe("a bill from the Open States API", () => {
+  const person = { id: "ocd-person/1", name: "Amanda Cappelletti", party: "Democratic", current_role: { title: "Senator", district: "17", org_classification: "upper" } };
+  const b = billFromApi({
+    id: "ocd-bill/abc",
+    session: "2025-2026",
+    identifier: "SB 475",
+    title: "An Act  amending\nTitle 35",
+    classification: ["bill"],
+    subject: [],
+    updated_at: "2026-12-08T16:14:52.619640+00:00",
+    from_organization: { classification: "upper" },
+    first_action_date: "2025-03-20",
+    latest_action_date: "2025-07-21T04:00:00+00:00",
+    latest_action_description: "Act No. 38 of 2025",
+    sources: [{ url: "https://www.palegis.us/legislation/bills/2025/sb475" }],
+    actions: [
+      { description: "Referred to Health", date: "2025-03-20", classification: ["referral-committee"], order: 0, organization: { classification: "upper" } },
+      { description: "Third consideration and final passage", date: "2025-06-03", classification: ["passage"], order: 1, organization: { classification: "upper" } },
+      { description: "Approved by the Governor", date: "2025-07-21T04:00:00+00:00", classification: ["executive-signature"], order: 2, organization: { classification: "executive" } },
+      { description: "No date", date: "", order: 3 },
+    ],
+    sponsorships: [{ name: "Amanda Cappelletti", primary: true, person }, { name: "Health Committee" }],
+    votes: [
+      {
+        id: "ocd-vote/1",
+        motion_text: "Final passage",
+        motion_classification: ["passage"],
+        start_date: "2025-06-03T00:00:00+00:00",
+        result: "pass",
+        organization: { classification: "upper" },
+        counts: [{ option: "yes", value: 2 }, { option: "no", value: 0 }, { option: "excused", value: 1 }],
+        votes: [
+          { option: "yes", voter_name: "Cappelletti", voter: person },
+          { option: "yes", voter_name: "Smith", voter: { id: "ocd-person/2", name: "Pat Smith" } },
+          { option: "excused", voter_name: "Jones", voter: null },
+        ],
+      },
+      { id: "ocd-vote/2", motion_text: "No date", start_date: "", result: "fail" },
+    ],
+  });
+
+  it("keeps the bill's facts and reads its milestones", () => {
+    expect(b.session).toBe("2025-2026");
+    expect(b.updatedAt.toISOString()).toBe("2026-12-08T16:14:52.619Z");
+    expect(b.bill).toMatchObject({
+      ocdId: "ocd-bill/abc", identifier: "SB 475", title: "An Act amending Title 35", kind: "bill", chamber: "upper",
+      introducedDate: day("2025-03-20"), latestActionDate: day("2025-07-21"),
+      passedUpperDate: day("2025-06-03"), passedLowerDate: null, signedDate: day("2025-07-21"),
+      sourceUrl: "https://www.palegis.us/legislation/bills/2025/sb475",
+    });
+  });
+
+  it("drops undated actions and votes, and keeps who voted how", () => {
+    expect(b.actions).toHaveLength(3);
+    expect(b.sponsors).toEqual([
+      { name: "Amanda Cappelletti", legislatorId: "ocd-person/1", primary: true },
+      { name: "Health Committee", legislatorId: null, primary: false },
+    ]);
+    expect(b.votes).toHaveLength(1);
+    expect(b.votes[0]).toMatchObject({ id: "ocd-vote/1", chamber: "upper", passed: true, yes: 2, no: 0, other: 1 });
+    expect(b.votes[0].positions).toEqual([
+      { legislatorId: "ocd-person/1", voterName: "Cappelletti", cast: "yes" },
+      { legislatorId: "ocd-person/2", voterName: "Smith", cast: "yes" },
+      { legislatorId: null, voterName: "Jones", cast: "other" },
+    ]);
+    expect(b.people.map((p) => p.id)).toEqual(["ocd-person/1", "ocd-person/2"]);
+  });
+});
+
+import { stateDistrictsFromGeocoder } from "../src/lib/district";
+import { chamberName, districtKey, seatCovers, furthestStep, legislatorPath, stateCastLabel, stateDistrictLabel } from "../src/lib/state-facts";
+
+describe("state districts", () => {
+  it("reads both districts from a geocoder answer", () => {
+    const geographies = {
+      "2026 State Legislative Districts - Upper": [{ GEOID: "13036", BASENAME: "36" }],
+      "2026 State Legislative Districts - Lower": [{ GEOID: "13058", BASENAME: "58" }],
+      "120th Congressional Districts": [{ GEOID: "1305", BASENAME: "5" }],
+    };
+    expect(stateDistrictsFromGeocoder(geographies, "GA")).toEqual({ state: "GA", upper: "36", lower: "58" });
+    expect(stateDistrictsFromGeocoder({ "2026 State Legislative Districts - Upper": [{ BASENAME: "7" }] }, "NE")).toEqual({ state: "NE", upper: "7", lower: null });
+    expect(stateDistrictsFromGeocoder({}, "DC")).toEqual({ state: "DC", upper: null, lower: null });
+  });
+
+  it("matches a district however the two sources write it", () => {
+    expect(districtKey("36")).toBe(districtKey("036"));
+    expect(districtKey("State Senate District 36")).toBe("36");
+    expect(districtKey("Barnstable-Dukes-Nantucket")).toBe(districtKey("Barnstable, Dukes and Nantucket"));
+    expect(districtKey("Cheshire 01")).toBe(districtKey("Cheshire 1"));
+    expect(districtKey("Ward 4")).toBe(districtKey("4"));
+    expect(districtKey("Chittenden Southeast")).toBe(districtKey("Chittenden South East"));
+    expect(seatCovers("34B", "34")).toBe(true);
+    expect(seatCovers("3A", "3B")).toBe(false);
+    expect(seatCovers("36", "3")).toBe(false);
+    expect(seatCovers("At-Large", "7")).toBe(true);
+    expect(seatCovers("At-Large", null)).toBe(true);
+    expect(seatCovers("7", null)).toBe(false);
+    expect(districtKey("First Suffolk")).toBe(districtKey("1st Suffolk"));
+    expect(districtKey("Chittenden-3")).toBe(districtKey("Chittenden 3"));
+    expect(districtKey("Hampden, Hampshire & Worcester")).toBe(districtKey("Hampden, Hampshire and Worcester"));
+    expect(districtKey("3A")).toBe(districtKey("03A"));
+    expect(districtKey("36")).not.toBe(districtKey("3"));
+    expect(districtKey(null)).toBe("");
+  });
+
+  it("words chambers, votes and steps plainly", () => {
+    const ga = { name: "Georgia General Assembly", upperName: "Senate", lowerName: "House" };
+    expect(chamberName("Georgia", ga, "upper")).toBe("Georgia Senate");
+    expect(chamberName("California", { name: "California State Legislature", upperName: "Senate", lowerName: "Assembly" }, "lower")).toBe("California Assembly");
+    expect(chamberName("Nebraska", { name: "Nebraska Legislature", upperName: null, lowerName: null }, "legislature")).toBe("Nebraska Legislature");
+    expect(stateCastLabel("yes")).toBe("Yes");
+    expect(stateCastLabel("other")).toBe("Neither yes nor no");
+    expect(stateDistrictLabel("36")).toBe("district 36");
+    expect(stateDistrictLabel("Chittenden-3")).toBe("Chittenden-3");
+    expect(legislatorPath("ocd-person/4b16c1d1-0000-4000-8000-000000000000")).toBe("/state/legislators/4b16c1d1-0000-4000-8000-000000000000");
+    const none = { passedLowerDate: null, passedUpperDate: null, signedDate: null, vetoedDate: null, becameLawDate: null };
+    expect(furthestStep(none, ga)).toBeNull();
+    expect(furthestStep({ ...none, passedLowerDate: day("2025-03-04") }, ga)).toBe("Passed the House");
+    expect(furthestStep({ ...none, passedLowerDate: day("2025-03-04"), passedUpperDate: day("2025-04-04") }, ga)).toBe("Passed the House and the Senate");
+    expect(furthestStep({ ...none, passedLowerDate: day("2025-03-04"), signedDate: day("2026-05-12") }, ga)).toBe("Signed by the governor");
+  });
+});

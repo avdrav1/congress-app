@@ -8,6 +8,10 @@ export interface JobOptions {
   reparse: boolean;
   /** Do not contact the network; work only from the raw store. */
   offline: boolean;
+  /** Two-letter state code, for the jobs that load a state legislature. */
+  state?: string;
+  /** The first year to load, for the same jobs. */
+  since?: number;
   log: (message: string) => void;
 }
 

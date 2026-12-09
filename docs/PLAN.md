@@ -83,6 +83,12 @@ Status: built. Each member has a page of who signs on to bills with them and who
 
 Status: built. Each enacted law has a page of the rules and proposed rules in the Federal Register that cite it by number, and, for the laws whose spending the Treasury tracks separately (emergency, disaster, wildfire and infrastructure money), what has been awarded and paid out in each congressional district. `/laws` lists both and shows the visitor's own district. Most laws have no spending figure, because federal spending is recorded by account and not by law.
 
+### Phase 6: state legislatures
+- Your state legislators beside your members of Congress, with their bills and votes, from Open States.
+- Not planned: state campaign money, lobbying, hearing transcripts. No uniform source exists.
+
+Status: started. The tables are built, with a full load from Open States' monthly download and a daily update from its API. An address finds a visitor's state legislators, shown on the home page with their votes, and there are pages for a state legislator and a state bill. Still to do: putting the data and the daily update on the server, and plain-English summaries of state bills.
+
 ## Verification
 
 - Phase 0: run ingestion for the current Congress and compare counts and a sample of 20 bills and 10 votes against Congress.gov by hand. Re-run to confirm it is idempotent. Run it against the previous Congress to prove the Congress parameter works.

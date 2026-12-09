@@ -2,8 +2,8 @@
  * Finding someone's members of Congress from an address or ZIP code.
  *
  * Addresses go to the Census Bureau geocoder, which returns the congressional
- * district directly. Only the resulting state and district are kept; the
- * address itself is never stored.
+ * district and the state legislative districts directly. Only the state and
+ * the districts are kept; the address itself is never stored.
  */
 import type { Db } from "./db";
 import { districtFromCensus, FIPS_TO_STATE } from "./states";
@@ -14,8 +14,17 @@ export interface District {
   district: number;
 }
 
+export interface StateDistricts {
+  state: string;
+  /** The state senate district, as the Census Bureau names it; null where none was returned. */
+  upper: string | null;
+  /** The state house or assembly district. */
+  lower: string | null;
+}
+
 export interface AddressMatch extends District {
   matchedAddress: string;
+  stateDistricts: StateDistricts;
 }
 
 const GEOCODER = "https://geocoding.geo.census.gov/geocoder/geographies/onelineaddress";
@@ -56,6 +65,13 @@ export function districtFromGeocoder(
   return { state, district };
 }
 
+/** The state legislative districts in a geocoder response. Nebraska has only an upper one; the District of Columbia has neither. */
+export function stateDistrictsFromGeocoder(geographies: Record<string, GeocoderGeography[]>, state: string): StateDistricts {
+  const named = (ending: string) =>
+    Object.entries(geographies).find(([name]) => name.endsWith(`State Legislative Districts - ${ending}`))?.[1]?.[0]?.BASENAME?.trim() || null;
+  return { state, upper: named("Upper"), lower: named("Lower") };
+}
+
 /**
  * Looks up the district for a street address. Returns null when the geocoder
  * cannot place the address. Throws when the service itself fails or no vintage
@@ -86,7 +102,7 @@ export async function lookupAddress(address: string, congress: number, now = new
     const district = districtFromGeocoder(match.geographies, congress);
     if (district) {
       vintageFor.set(congress, vintage);
-      return { ...district, matchedAddress: match.matchedAddress };
+      return { ...district, matchedAddress: match.matchedAddress, stateDistricts: stateDistrictsFromGeocoder(match.geographies, district.state) };
     }
   }
   if (sawMatch) throw new Error(`The Census geocoder has no district boundaries for Congress ${congress}`);

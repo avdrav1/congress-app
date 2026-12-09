@@ -55,6 +55,8 @@ Ingestion flags:
 | `hearings` | [GovInfo congressional hearings](https://www.govinfo.gov/app/collection/chrg) | Printed hearing transcripts split into who said what, with each hearing's witnesses and the members listed as present |
 | `law-rules` | [Federal Register API](https://www.federalregister.gov/developers/documentation/api/v1) | Rules and proposed rules that cite a law of the given Congress by its public law number |
 | `law-spending` | [USAspending.gov API](https://api.usaspending.gov/) | Awards and outlays by congressional district for every law in the database that the Treasury tracks with its own code, whichever Congress passed it |
+| `state` | [Open States](https://open.pluralpolicy.com/data/) Postgres dump, restored locally | One state's legislature, or every one: sessions, legislators, bills with actions, sponsors and text, and roll-call votes with each legislator's vote. `--state GA` or `--state all`, `--since 2021`. Not part of `all` |
+| `state-updates` | [Open States API](https://docs.openstates.org/api-v3/) (needs `OPENSTATES_API_KEY`) | For each loaded state, the bills changed since the last read, with their actions, sponsors and votes. `--state GA` does one. Not part of `all` |
 | `bill-texts` | [GovInfo bill text](https://www.govinfo.gov/app/collection/bills) | The words of each published version, for bills with more than one version |
 | `omnibus` | Bill texts already stored | Splits each large law into provisions and finds bills that share their wording |
 | `all-bill-texts` | [GovInfo bill text](https://www.govinfo.gov/app/collection/bills) | The words of every bill, including those with one version. Not part of `all`: about 24,000 files and two hours for one Congress. Run it, then `omnibus` again, to match provisions against every bill |
@@ -87,8 +89,35 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/omnibus/[id]` | One law split into its parts and provisions; `?part=N` opens a part, `?q=` searches the law |
 | `/omnibus/[id]/[seq]` | One provision's words, and the bills that share its wording |
 | `/funnel` | How many bills get past committee, pass a chamber and become law, overall, by subject and by committee; `?congress=N` for an earlier Congress |
+| `/state/legislators/[id]` | A state legislator: seat, latest floor votes, bills and resolutions led |
+| `/state/bills/[id]` | A state bill: how far it got, sponsors, floor votes (and how your own state legislators voted), actions |
 
 The district and the chosen issues are kept in cookies. There are no accounts.
+
+## State legislatures
+
+State data is kept in its own tables (`StateLegislature`, `StateSession`, `StateLegislator`, `StateBill`, `StateVote` and their parts), apart from Congress, and comes from the Open States project.
+
+A street address finds a visitor's state legislators as well as their members of Congress: the Census Bureau's geocoder returns the state senate and house districts in the same answer, and those are matched by name to the districts Open States records (`seatCovers` in `src/lib/state-facts.ts`). The home page then lists them with their latest votes; `/state/legislators/[id]` and `/state/bills/[id]` give each legislator's and each bill's record. A ZIP code cannot place state districts, and the home page says so. Checked against every sitting legislator, the names match everywhere except New Hampshire's 55 "floterial" seats, which overlay other districts and are not in the Census Bureau's maps, and Maine's two tribal representatives.
+
+The data arrives two ways. A full load from Open States' monthly database download is the base, and the only source of the words of bills. Between loads, `pnpm ingest state-updates` asks Open States' API for what changed.
+
+`pnpm ingest state --state GA` copies one state from a local copy of Open States' database, and `--state all` copies every state, the District of Columbia and the territories. Each session is replaced whole, so it can be run again at any time. `--since` sets the first year (default 2021). To get the local copy:
+
+```bash
+curl -O https://data.openstates.org/postgres/schema/2026-12-schema.pgdump    # table definitions
+curl -O https://data.openstates.org/postgres/monthly/2026-12-public.pgdump   # the data, about 11 GB
+docker compose exec -T db psql -U congress -d postgres -c 'CREATE DATABASE openstates'
+docker compose exec -T db pg_restore -U congress -d openstates --no-owner --section=pre-data < 2026-12-schema.pgdump
+docker compose exec -T db pg_restore -U congress -d openstates --no-owner --data-only < 2026-12-public.pgdump
+docker compose exec -T db pg_restore -U congress -d openstates --no-owner --section=post-data < 2026-12-schema.pgdump   # indexes; slow, optional
+```
+
+The restored database is about 26 GB before indexes. Errors about the `postgis` extension can be ignored. Set `OPENSTATES_DATABASE_URL` if it lives somewhere other than a database called `openstates` beside the app's own.
+
+`pnpm ingest state-updates` needs a free key from [open.pluralpolicy.com](https://open.pluralpolicy.com/accounts/profile/) in `OPENSTATES_API_KEY`. The key allows 10 requests a minute, so the job waits between requests; each request carries up to 20 changed bills. It saves its place after every request and takes the stalest state first, so a run that reaches the limit loses nothing and the next one carries on. A bill that first appears this way has no text until the next full load.
+
+What to know about the data, from Georgia: every roll call lists each legislator's vote, but a vote is tied to a legislator only where Open States matched the printed name (all of 2025–26, 82 to 86% of 2021–24, none of 2017–20, where only surnames are printed). Votes are yes, no or "other", which covers absent, excused and abstaining. More than half of the measures in a session are ceremonial resolutions (`kind` is "resolution"). There are no committee votes and no hearing transcripts.
 
 ## Plain-English summaries
 
