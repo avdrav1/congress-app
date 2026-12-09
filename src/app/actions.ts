@@ -9,7 +9,7 @@ import { lookupAddress, lookupZip, type District, type StateDistricts } from "@/
 import { confirmationMail, sendMail } from "@/lib/email";
 import { STATE_NAMES, districtLabel } from "@/lib/format";
 import { cleanIssues } from "@/lib/issues";
-import { DISTRICT_COOKIE, ISSUES_COOKIE, STATE_DISTRICTS_COOKIE, encodeDistrict, encodeStateDistricts, readDistrict, readIssues } from "@/lib/location";
+import { DISTRICT_COOKIE, ISSUES_COOKIE, STATE_DISTRICTS_COOKIE, encodeDistrict, encodeStateDistricts, readDistrict, readIssues, readStateDistricts } from "@/lib/location";
 
 export interface LookupState {
   error?: string;
@@ -118,16 +118,19 @@ export async function subscribe(_prev: SubscribeState, formData: FormData): Prom
   const district = await readDistrict();
   if (!district) return { email, error: "Look up your district first, so the digest can cover your own members." };
   const issues = await readIssues();
+  // Known only when the district came from a street address; the digest then covers state legislators too.
+  const stateDistricts = await readStateDistricts();
+  const place = { ...district, stateUpper: stateDistricts?.upper ?? null, stateLower: stateDistricts?.lower ?? null };
 
   const existing = await db.subscriber.findUnique({ where: { email } });
   const active = existing?.confirmedAt && !existing.unsubscribedAt;
   // One confirmation message per address every ten minutes at most.
   const recently = existing?.confirmSentAt && Date.now() - existing.confirmSentAt.getTime() < 10 * 60 * 1000;
   if (active) {
-    await db.subscriber.update({ where: { email }, data: { ...district, issues } });
+    await db.subscriber.update({ where: { email }, data: { ...place, issues } });
   } else if (!recently) {
     const token = randomBytes(24).toString("base64url");
-    const data = { ...district, issues, token, confirmSentAt: new Date(), confirmedAt: null, unsubscribedAt: null };
+    const data = { ...place, issues, token, confirmSentAt: new Date(), confirmedAt: null, unsubscribedAt: null };
     await db.subscriber.upsert({ where: { email }, create: { email, ...data }, update: data });
     try {
       await sendMail(confirmationMail(email, token, districtLabel(district.state, district.district)));

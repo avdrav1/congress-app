@@ -3,13 +3,15 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { BillRows } from "@/components/bill-rows";
 import { IssuePicker } from "@/components/issue-picker";
+import { StateVotesTable } from "@/components/state-votes-table";
 import { SubscribeForm } from "@/components/subscribe-form";
 import { VotesTable } from "@/components/votes-table";
 import { addDays, parseWeek, weekKey } from "@/lib/digest";
 import { districtLabel, formatDay } from "@/lib/format";
 import { issueLabels } from "@/lib/issues";
-import { readDistrict, readIssues } from "@/lib/location";
+import { readDistrict, readIssues, readStateDistricts } from "@/lib/location";
 import { getDigest, getHeadlines, getLatestWeek } from "@/lib/queries";
+import { getStateDigest } from "@/lib/state-queries";
 
 export const metadata: Metadata = {
   title: "Weekly digest",
@@ -30,6 +32,8 @@ async function Digest({ searchParams }: Pick<PageProps<"/digest">, "searchParams
   const key = typeof week === "string" && parseWeek(week) && week <= latest ? week : latest;
   const digest = await getDigest(key, district?.state ?? null, district?.district ?? null, issues);
   if (!digest) return null;
+  const stateDistricts = await readStateDistricts();
+  const stateDigest = stateDistricts ? await getStateDigest(key, stateDistricts.state, stateDistricts.upper, stateDistricts.lower) : null;
   const headlines = await getHeadlines([...digest.laws, ...digest.moved, ...digest.sponsored].map((b) => b.id));
   const { members, votes } = digest;
   const earlier = weekKey(addDays(digest.weekStart, -7));
@@ -100,6 +104,37 @@ async function Digest({ searchParams }: Pick<PageProps<"/digest">, "searchParams
         </div>
       </section>
 
+      {stateDigest && (
+        <section className="section">
+          <div className="container opens">
+            <div className="head">
+              <h2>How your state legislators voted</h2>
+              <p className="lead">
+                {stateDigest.voteCount === 0
+                  ? `The ${stateDigest.legislature.name} held no floor roll call this week.`
+                  : `The ${stateDigest.legislature.name} held ${stateDigest.voteCount.toLocaleString("en-US")} floor roll ${stateDigest.voteCount === 1 ? "call" : "calls"} this week.`}
+              </p>
+            </div>
+            {stateDigest.votes.length > 0 ? (
+              <>
+                <StateVotesTable
+                  votes={stateDigest.votes}
+                  columns={stateDigest.legislators.map((l) => ({ id: l.id, label: l.name }))}
+                  chamberNames={{ upper: stateDigest.legislature.upperName ?? "Senate", lower: stateDigest.legislature.lowerName ?? "House" }}
+                />
+                {stateDigest.tookPart > stateDigest.votes.length && (
+                  <p className="source meta">
+                    Showing the {stateDigest.votes.length} most recent of {stateDigest.tookPart.toLocaleString("en-US")} that your state legislators took part in.
+                  </p>
+                )}
+              </>
+            ) : (
+              stateDigest.voteCount > 0 && <p className="note">Your state legislators are not recorded on any of them.</p>
+            )}
+          </div>
+        </section>
+      )}
+
       {digest.laws.length > 0 && (
         <section className="section">
           <div className="container opens">
@@ -158,7 +193,10 @@ async function Digest({ searchParams }: Pick<PageProps<"/digest">, "searchParams
         <div className="container opens">
           <div className="head">
             <h2>Get this by email</h2>
-            <p className="lead">The same page, sent each Monday for the week before, for your district and your issues.</p>
+            <p className="lead">
+              The same page, sent each Monday for the week before, for your district and your issues
+              {stateDistricts ? ", with your state legislators\u2019 votes." : ". Look up a street address first to have your state legislators\u2019 votes included."}
+            </p>
           </div>
           {district ? (
             <SubscribeForm />

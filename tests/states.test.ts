@@ -226,3 +226,57 @@ describe("which legislatures the daily update reads", () => {
     expect(dueForUpdate({ ...quiet, latestAction: day("2026-12-05"), lastChecked: yesterday }, now)).toBe(true);
   });
 });
+
+import { addDays } from "../src/lib/digest";
+import { digestMail, STATE_VOTES_IN_EMAIL } from "../src/lib/digest-email";
+import type { StateDigest } from "../src/lib/state-digest";
+
+describe("state votes in the weekly email", () => {
+  const weekStart = new Date("2026-03-23T00:00:00Z");
+  const empty = { weekStart, weekEnd: addDays(weekStart, 6), members: [], votes: [], voteCount: 0, laws: [], moved: [], sponsored: [] };
+  const vote = (n: number) => ({
+    id: `ocd-vote/${n}`, chamber: "upper", votedAt: day("2026-03-25"), motion: n === 0 ? "AGREE TO HOUSE <AMENDMENT>" : `Motion ${n}`,
+    passed: true, yes: 49, no: 1, other: 4,
+    bill: { id: "ga-2025_26-hb651", identifier: "HB 651", title: "Motor vehicles; school zones." },
+    positions: [{ legislatorId: "ocd-person/1", cast: "yes" }],
+  });
+  const stateDigest: StateDigest = {
+    state: "GA",
+    legislature: { name: "Georgia General Assembly", upperName: "Senate", lowerName: "House" },
+    legislators: [
+      { id: "ocd-person/1", name: "Nan Orrock", chamber: "upper", district: "36", title: "Senator", party: "Democratic" },
+      { id: "ocd-person/2", name: "Park Cannon", chamber: "lower", district: "58", title: "Representative", party: "Democratic" },
+    ],
+    votes: [vote(0)],
+    tookPart: 1,
+    voteCount: 12,
+  };
+  const to = { email: "a@example.com", token: "tok", state: "GA", district: 5 };
+
+  it("lists each roll call with the legislators who voted on it", () => {
+    const mail = digestMail(to, empty, {}, stateDigest);
+    expect(mail.text).toContain("HOW YOUR STATE LEGISLATORS VOTED");
+    expect(mail.text).toContain("Georgia Senate, Mar 25, 2026. HB 651, Motor vehicles; school zones. Passed, 49 to 1. Nan Orrock: Yes");
+    expect(mail.text).not.toContain("Park Cannon");
+    expect(mail.text).toContain("/state/bills/ga-2025_26-hb651");
+    expect(mail.text).toContain("Congress and the Georgia General Assembly, Mar 23, 2026 to Mar 29, 2026");
+    expect(mail.text).not.toContain("Neither chamber held a roll call");
+    expect(mail.html).toContain("AGREE TO HOUSE &lt;AMENDMENT&gt;");
+    expect(mail.html).toContain("Open States");
+  });
+
+  it("caps a busy week and says how many more there were", () => {
+    const busy = { ...stateDigest, votes: Array.from({ length: 40 }, (_, n) => vote(n)), tookPart: 212 };
+    const mail = digestMail(to, empty, {}, busy);
+    expect(mail.text).toContain(`Motion ${STATE_VOTES_IN_EMAIL - 1}`);
+    expect(mail.text).not.toContain(`Motion ${STATE_VOTES_IN_EMAIL}\n`);
+    expect(mail.text).toContain(`And ${212 - STATE_VOTES_IN_EMAIL} more`);
+  });
+
+  it("leaves the email as it was when there are no state votes", () => {
+    const mail = digestMail(to, empty, {}, { ...stateDigest, votes: [], tookPart: 0 });
+    expect(mail.text).not.toContain("STATE LEGISLATORS");
+    expect(mail.text).toContain("Congress, Mar 23, 2026");
+    expect(digestMail(to, empty).text).toBe(mail.text);
+  });
+});

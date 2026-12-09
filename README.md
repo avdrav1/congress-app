@@ -28,7 +28,7 @@ After pulling a change to `prisma/schema.prisma`, run `pnpm db:migrate` and rest
 | `pnpm ingest <job>` | Run one ingestion job, or `all` for every job in order |
 | `pnpm lookup "<address>"` or `pnpm lookup <zip>` | Show the members for an address or ZIP code |
 | `pnpm summarize` | Write plain-English summaries with Claude for bills that were voted on or became law |
-| `pnpm digest:send` | Email last week's digest to confirmed subscribers |
+| `pnpm digest:send` | Email last week's digest to confirmed subscribers, with their state legislators' votes when they subscribed from a street address |
 | `pnpm test` | Unit tests (parsers, date maths, lookups, digest) |
 | `pnpm typecheck` | TypeScript check |
 | `pnpm dev` | Next.js dev server |
@@ -99,7 +99,7 @@ The district and the chosen issues are kept in cookies. There are no accounts.
 
 State data is kept in its own tables (`StateLegislature`, `StateSession`, `StateLegislator`, `StateBill`, `StateVote` and their parts), apart from Congress, and comes from the Open States project.
 
-A street address finds a visitor's state legislators as well as their members of Congress: the Census Bureau's geocoder returns the state senate and house districts in the same answer, and those are matched by name to the districts Open States records (`seatCovers` in `src/lib/state-facts.ts`). The home page then lists them with their latest votes; `/state/legislators/[id]` and `/state/bills/[id]` give each legislator's and each bill's record. A ZIP code cannot place state districts, and the home page says so. Checked against every sitting legislator, the names match everywhere except New Hampshire's 55 "floterial" seats, which overlay other districts and are not in the Census Bureau's maps, and Maine's two tribal representatives.
+A street address finds a visitor's state legislators as well as their members of Congress: the Census Bureau's geocoder returns the state senate and house districts in the same answer, and those are matched by name to the districts Open States records (`seatCovers` in `src/lib/state-facts.ts`). The home page then lists them with their latest votes; `/state/legislators/[id]` and `/state/bills/[id]` give each legislator's and each bill's record. A ZIP code cannot place state districts, and the home page says so. The weekly digest, on the web and by email, adds how those legislators voted that week; a subscriber's state districts are stored beside their congressional district (never the address), and the email lists at most 15 state roll calls. Checked against every sitting legislator, the names match everywhere except New Hampshire's 55 "floterial" seats, which overlay other districts and are not in the Census Bureau's maps, and Maine's two tribal representatives.
 
 The data arrives two ways. A full load from Open States' monthly database download is the base, and the only source of the words of bills. Between loads, `pnpm ingest state-updates` asks Open States' API for what changed.
 

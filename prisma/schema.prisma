@@ -347,6 +347,9 @@ model Subscriber {
   email          String    @unique
   state          String
   district       Int
+  /// The state senate and house districts, as the Census Bureau names them; null when the district came from a ZIP code.
+  stateUpper     String?
+  stateLower     String?
   /// Issue slugs from src/lib/issues.ts.
   issues         String[]
   /// Random secret used in the confirm and unsubscribe links.

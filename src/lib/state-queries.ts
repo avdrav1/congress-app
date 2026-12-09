@@ -4,6 +4,8 @@
  */
 import { cacheLife } from "next/cache";
 import { db } from "./db";
+import { parseWeek } from "./digest";
+import { loadStateDigest } from "./state-digest";
 import { seatCovers } from "./state-facts";
 
 const legislatorCard = {
@@ -195,4 +197,12 @@ export async function searchStateBills({ query, state, step, resolutions, page }
     select,
   });
   return { bills: rows.slice(0, STATE_BILLS_PER_PAGE), more: rows.length > STATE_BILLS_PER_PAGE, capped: hits.length === 5000 };
+}
+
+/** The state half of the weekly digest for a pair of districts. */
+export async function getStateDigest(week: string, state: string, upper: string | null, lower: string | null) {
+  "use cache";
+  cacheLife("hours");
+  const weekStart = parseWeek(week);
+  return weekStart ? loadStateDigest(db, { weekStart, state, upper, lower }) : null;
 }
