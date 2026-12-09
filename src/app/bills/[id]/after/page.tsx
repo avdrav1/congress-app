@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { DistrictMap } from "@/components/district-map";
 import { placeLabel, roughDollars } from "@/lib/law-facts";
 import { billLabel, formatDay } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
@@ -51,6 +52,12 @@ async function YourDistrict({ billId }: { billId: string }) {
       </div>
     </dl>
   );
+}
+
+/** The map, with the reader's own district outlined when they have looked one up. */
+async function SpendingMap({ amounts }: { amounts: Record<string, number> }) {
+  const where = await readDistrict();
+  return <DistrictMap amounts={amounts} highlight={where ? `${where.state}-${where.district}` : null} />;
 }
 
 async function After({ params }: { params: Promise<{ id: string }> }) {
@@ -115,6 +122,20 @@ async function After({ params }: { params: Promise<{ id: string }> }) {
               <Suspense fallback={null}>
                 <YourDistrict billId={bill.id} />
               </Suspense>
+              {spending.districts > 1 && (
+                <div>
+                  <h3 className="side-head">Where the money was awarded</h3>
+                  <Suspense fallback={<div className="skeleton" aria-busy="true" />}>
+                    <SpendingMap amounts={spending.byDistrict} />
+                  </Suspense>
+                  <p className="source meta">
+                    Each shade holds about a fifth of the districts with awards, so the map shows which districts received more than others,
+                    not how much more: the top few can hold most of the money. City districts are too small to see at this size, and Puerto
+                    Rico and the island territories are not drawn; their figures are in the table. Point at a district for its name and amount.
+                    Boundaries from the U.S. Census Bureau.
+                  </p>
+                </div>
+              )}
               {spending.top.length > 0 && (
                 <div>
                   <h3 className="side-head">

@@ -971,6 +971,8 @@ export async function getLawAfter(billId: string) {
     db.lawSpending.count({ where: { billId, district: { not: null } } }),
     db.lawSpending.findMany({ where: { billId, district: { not: null } }, orderBy: { obligated: "desc" }, take: 20 }),
   ]);
+  // Every district's figure, for the map.
+  const byDistrict = read ? await db.lawSpending.findMany({ where: { billId, district: { not: null } }, select: { state: true, district: true, obligated: true } }) : [];
   const unplaced = await db.lawSpending.aggregate({ where: { billId, district: null }, _sum: { obligated: true } });
   const enacted = (await enactedDates(db, [billId])).get(billId) ?? null;
   return {
@@ -987,6 +989,7 @@ export async function getLawAfter(billId: string) {
           unplaced: Number(unplaced._sum.obligated ?? 0),
           districts,
           top: top.map((r) => ({ state: r.state!, district: r.district!, obligated: Number(r.obligated), outlays: Number(r.outlays) })),
+          byDistrict: Object.fromEntries(byDistrict.map((r) => [`${r.state}-${r.district}`, Number(r.obligated)])) as Record<string, number>,
         }
       : null,
   };

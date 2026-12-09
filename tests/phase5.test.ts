@@ -84,3 +84,29 @@ describe("spending tracked under a law", () => {
     expect(roughDollars(-2_196_742)).toBe("-$2.2 million");
   });
 });
+
+import { shadeBreaks, shadeOf } from "../src/lib/law-facts";
+
+describe("shades of the spending map", () => {
+  it("splits districts into groups of about the same size", () => {
+    const amounts = [5, 1, 9, 3, 7, 2, 8, 4, 10, 6];
+    const breaks = shadeBreaks(amounts);
+    expect(breaks).toEqual([3, 5, 7, 9]);
+    expect(amounts.map((n) => shadeOf(n, breaks)).sort()).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+  });
+  it("ignores money taken back and districts with nothing", () => {
+    expect(shadeBreaks([-50, 0, 10, 20, 30, 40, 50])).toEqual([20, 30, 40, 50]);
+    expect(shadeOf(-50, [20])).toBeNull();
+    expect(shadeOf(0, [20])).toBeNull();
+    expect(shadeOf(undefined, [20])).toBeNull();
+  });
+  it("uses fewer shades when amounts repeat or are few", () => {
+    expect(shadeBreaks([7, 7, 7, 7])).toEqual([]);
+    expect(shadeOf(7, [])).toBe(0);
+    expect(shadeBreaks([])).toEqual([]);
+    const lopsided = shadeBreaks([1, 1, 1, 1, 1, 1, 1, 1, 1, 1000]);
+    expect(lopsided).toEqual([1000]);
+    expect(shadeOf(1, lopsided)).toBe(0);
+    expect(shadeOf(1000, lopsided)).toBe(1);
+  });
+});

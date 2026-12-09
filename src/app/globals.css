@@ -323,3 +323,22 @@ td.cast:has(.votebar) { width: 11rem; }
 /* State bill search: the filters under the search box */
 .filters { display: grid; grid-template-columns: minmax(0, 16rem) minmax(0, 18rem) auto; gap: var(--space-md) var(--space-lg); align-items: end; }
 @media (max-width: 40rem) { .filters { grid-template-columns: minmax(0, 1fr); } }
+
+/* The spending map: one hue, pale to dark; districts with nothing are outlined, not filled. */
+:root { --map-0: #b8e0c1; --map-1: #82c393; --map-2: #48a165; --map-3: #05773b; --map-4: #004b20; }
+.map { margin: 0; }
+.map svg { display: block; width: 100%; height: auto; max-width: 1100px; }
+.map path { stroke: var(--color-paper); stroke-width: 0.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.map path:hover { stroke: var(--color-ink); stroke-width: 1.5; }
+.map__s0 { fill: var(--map-0); background: var(--map-0); }
+.map__s1 { fill: var(--map-1); background: var(--map-1); }
+.map__s2 { fill: var(--map-2); background: var(--map-2); }
+.map__s3 { fill: var(--map-3); background: var(--map-3); }
+.map__s4 { fill: var(--map-4); background: var(--map-4); }
+.map path.map__none { fill: var(--color-paper); stroke: var(--color-rule); }
+.map path.map__yours { stroke: var(--color-ink); stroke-width: 2; }
+.map__key { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); color: var(--color-ink-2); }
+.map__key li { display: flex; align-items: center; gap: var(--space-xs); }
+.map__swatch { display: inline-block; width: 1rem; height: 0.75rem; flex: none; }
+.map__swatch.map__none { background: var(--color-paper); border: 1px solid var(--color-rule-2); }
+.map__swatch.map__yours { background: none; border: 2px solid var(--color-ink); }

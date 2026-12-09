@@ -83,7 +83,7 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/hearings/[id]` | One hearing: members listed as present and how much each spoke, witnesses and other speakers; `?q=` searches it, `?at=N` shows one passage with what came before and after |
 | `/members/[id]/hearings` | The hearings whose transcript lists a member as present or records them speaking |
 | `/laws` | After a law passes: laws with spending tracked by district, laws of this Congress that rules cite, and the figures for your own district |
-| `/bills/[id]/after` | One enacted law: the rules that cite it, and spending under it by district where it is tracked |
+| `/bills/[id]/after` | One enacted law: the rules that cite it, and spending under it by district where it is tracked, drawn as a map. The outlines in `src/data/district-shapes.json` come from the Census Bureau; rebuild them with `src/scripts/build-district-shapes.ts` when districts are redrawn |
 | `/bills/[id]/changes` | What was added, removed and reworded between two versions of a bill; `?from=ih&to=enr` picks the versions by GovInfo's stage code |
 | `/omnibus` | The largest laws, with a search across all their provisions; `?q=` searches |
 | `/omnibus/[id]` | One law split into its parts and provisions; `?part=N` opens a part, `?q=` searches the law |
