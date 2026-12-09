@@ -5,7 +5,8 @@
 #   1. When Open States has published a newer monthly download than the one
 #      last loaded, fetch it, restore it and reload the recent sessions. That
 #      is the only source of the words of new bills.
-#   2. Summarize laws that have text and no summary yet, through Claude Code.
+#   2. Summarize bills that passed a chamber or became law and have text but
+#      no summary yet, through Claude Code.
 #   3. Copy the summaries to the server.
 #
 # Safe to run at any time and as often as you like: each step does only what
@@ -78,7 +79,7 @@ reload() {
 summarize() {
   if pgrep -f "scripts/summarize-states.ts" > /dev/null; then say "a summary run is already going; leaving it to finish"; return 0; fi
   year="$(date -u -d '4 months ago' +%Y)"
-  say "summarizing laws since $year without a summary (at most $LIMIT, stopping at $STOP_AT of a plan limit)"
+  say "summarizing bills since $year without a summary (at most $LIMIT, stopping at $STOP_AT of a plan limit)"
   pnpm -s summarize:states --year "$year" --limit "$LIMIT" --concurrency 3 --stop-at "$STOP_AT" 2>&1 | grep -vE "^  [0-9]+ written"
 }
 

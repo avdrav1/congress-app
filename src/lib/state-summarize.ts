@@ -29,7 +29,7 @@ export function stateSystemPrompt(): string {
   if (!FEDERAL_SYSTEM.includes(FEDERAL_SUBJECT) || !FEDERAL_SYSTEM.includes(FEDERAL_FORM)) {
     throw new Error("the federal summary prompt changed; update the state prompt to match");
   }
-  return FEDERAL_SYSTEM.replace(FEDERAL_SUBJECT, "bills passed by state legislatures in the United States").replace(FEDERAL_FORM, STATE_FORM);
+  return FEDERAL_SYSTEM.replace(FEDERAL_SUBJECT, "bills in state legislatures in the United States that have passed at least one chamber").replace(FEDERAL_FORM, STATE_FORM);
 }
 
 const SCHEMA = JSON.stringify({

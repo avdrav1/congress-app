@@ -1,15 +1,17 @@
 /**
- * Writes plain-English summaries of state bills that became law, through
- * Claude Code signed in with a Claude plan (not the API).
+ * Writes plain-English summaries of state bills that passed a chamber or
+ * became law, through Claude Code signed in with a Claude plan (not the API).
  *
- *   pnpm summarize:states [--limit N] [--year YYYY] [--state GA] [--concurrency N] [--stop-at 0.85]
+ *   pnpm summarize:states [--limit N] [--year YYYY] [--state GA] [--concurrency N] [--stop-at 0.85] [--laws-only]
  *
  * --year keeps to bills introduced or acted on since 1 January of that year.
  * --stop-at ends the run once that share of any of the plan's limits is used,
  * leaving the rest for other work.
  *
- * Takes the most recently acted-on laws that have stored text and no summary
- * yet. Safe to stop and re-run: each summary is saved as it is written, and
+ * Takes bills that have stored text and no summary yet, laws first and then
+ * the most recently acted on. A bill whose stored text has changed since it
+ * was summarized (it was amended on the way) is summarized again. --laws-only
+ * keeps to bills that became law. Safe to stop and re-run: each summary is saved as it is written, and
  * the job stops by itself when the plan's usage limit is reached. Run it on a
  * machine where `claude` is signed in; the server is not one.
  */
@@ -34,18 +36,21 @@ async function main() {
   const since = arg("year") ? new Date(Date.UTC(Number(arg("year")), 0, 1)) : null;
   const stopAt = arg("stop-at") ? Number(arg("stop-at")) : null;
   const today = new Date();
+  const lawsOnly = process.argv.includes("--laws-only");
   const bills = await db.$queryRaw<{ id: string; state: string; identifier: string; title: string; chars: number }[]>`
     select b.id, b.state, b.identifier, b.title, length(t.text)::int as chars
     from "StateBill" b join "StateBillText" t on t."billId" = b.id
-    where b.kind = 'bill' and (b."becameLawDate" is not null or b."signedDate" is not null)
+    where b.kind = 'bill'
+      and (b."becameLawDate" is not null or b."signedDate" is not null
+           or (not ${lawsOnly} and (b."passedLowerDate" is not null or b."passedUpperDate" is not null)))
       and length(t.text) between ${MIN_CHARS} and ${MAX_CHARS}
       and b."latestActionDate" <= ${today}
       and (${state}::text is null or b.state = ${state})
       and (${since}::date is null or b."introducedDate" >= ${since} or b."latestActionDate" >= ${since})
-      and not exists (select 1 from "StateBillSummary" s where s."billId" = b.id)
-    order by b."latestActionDate" desc, b.id
+      and not exists (select 1 from "StateBillSummary" s where s."billId" = b.id and s."textChars" = length(t.text))
+    order by (b."becameLawDate" is not null or b."signedDate" is not null) desc, b."latestActionDate" desc, b.id
     limit ${limit}`;
-  console.log(`${bills.length} state law(s) to summarize with ${STATE_SUMMARY_MODEL} through Claude Code, ${concurrency} at a time`);
+  console.log(`${bills.length} state ${lawsOnly ? "law(s)" : "bill(s)"} to summarize with ${STATE_SUMMARY_MODEL} through Claude Code, ${concurrency} at a time`);
 
   const stats = { written: 0, corrected: 0, failed: 0, chars: 0 };
   const startedAt = Date.now();

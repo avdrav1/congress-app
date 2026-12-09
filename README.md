@@ -28,7 +28,7 @@ After pulling a change to `prisma/schema.prisma`, run `pnpm db:migrate` and rest
 | `pnpm ingest <job>` | Run one ingestion job, or `all` for every job in order |
 | `pnpm lookup "<address>"` or `pnpm lookup <zip>` | Show the members for an address or ZIP code |
 | `pnpm summarize` | Write plain-English summaries with Claude for bills that were voted on or became law |
-| `pnpm summarize:states` | Write plain-English summaries of state bills that became law, through Claude Code signed in with a Claude plan (not the API). Run it on a machine where `claude` is signed in; it stops by itself at the plan's usage limit and resumes on the next run |
+| `pnpm summarize:states` | Write plain-English summaries of state bills that passed a chamber or became law (laws first; `--laws-only` for those alone), through Claude Code signed in with a Claude plan (not the API). Run it on a machine where `claude` is signed in; it stops by itself at the plan's usage limit and resumes on the next run |
 | `pnpm digest:send` | Email last week's digest to confirmed subscribers, with their state legislators' votes when they subscribed from a street address |
 | `pnpm test` | Unit tests (parsers, date maths, lookups, digest) |
 | `pnpm typecheck` | TypeScript check |
@@ -122,7 +122,7 @@ The restored database is about 26 GB before indexes. Errors about the `postgis` 
 State summaries are written through Claude Code signed in with a Claude plan, so they are made on a personal machine and copied to the server, which has no Claude login. `deploy/local/state-refresh.sh` does the whole round and is safe to run at any time:
 
 1. When Open States has published a newer monthly download (on the 1st), it fetches and restores it beside the copy in use, swaps the two once the new one is whole, and reloads the sessions that were running in the last four months. This is how the words of new bills arrive, so a new law can wait up to a month for its summary.
-2. It runs `pnpm summarize:states` for laws that have text and no summary, stopping at 70% of any of the plan's usage limits (`STATE_REFRESH_STOP_AT`) so the plan stays usable for other work.
+2. It runs `pnpm summarize:states` for bills that passed a chamber or became law and have text but no summary, or whose text has changed since, stopping at 70% of any of the plan's usage limits (`STATE_REFRESH_STOP_AT`) so the plan stays usable for other work.
 3. It copies the summaries to the server.
 
 Summaries are not tied to a bill's row, because a reload replaces whole sessions; they are matched by the bill's id.

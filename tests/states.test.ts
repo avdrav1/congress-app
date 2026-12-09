@@ -286,7 +286,7 @@ import { readClaudeCodeOutput, stateSystemPrompt } from "../src/lib/state-summar
 describe("state summaries through Claude Code", () => {
   it("builds the state instructions from the federal ones", () => {
     const prompt = stateSystemPrompt();
-    expect(prompt).toContain("bills passed by state legislatures");
+    expect(prompt).toContain("bills in state legislatures");
     expect(prompt).not.toContain("before the United States Congress");
     expect(prompt).toContain("two to four points");
     expect(prompt).not.toContain("two to five points");
