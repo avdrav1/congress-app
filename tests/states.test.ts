@@ -199,3 +199,30 @@ describe("state districts", () => {
     expect(furthestStep({ ...none, passedLowerDate: day("2025-03-04"), signedDate: day("2026-05-12") }, ga)).toBe("Signed by the governor");
   });
 });
+
+import { dueForUpdate, inSession } from "../src/ingest/parsers/openstates";
+
+describe("which legislatures the daily update reads", () => {
+  const now = new Date("2026-12-09T11:00:00Z");
+  const quiet = { latestAction: day("2026-06-23"), lastChange: new Date("2026-07-15T08:00:00Z"), sessionStarts: [day("2025-01-13"), day("2026-06-18")] };
+
+  it("calls a legislature in session when a bill moved lately or a session is opening", () => {
+    expect(inSession(quiet, now)).toBe(false);
+    expect(inSession({ ...quiet, latestAction: day("2026-12-01") }, now)).toBe(true);
+    expect(inSession({ ...quiet, latestAction: day("2026-11-20") }, now)).toBe(false);
+    expect(inSession({ ...quiet, sessionStarts: [day("2026-12-07")] }, now)).toBe(true);
+    expect(inSession({ ...quiet, sessionStarts: [day("2026-12-20")] }, now)).toBe(true);
+    expect(inSession({ ...quiet, sessionStarts: [day("2027-01-11"), null] }, now)).toBe(false);
+    expect(inSession({ ...quiet, lastChange: new Date("2026-12-08T16:14:52Z") }, now)).toBe(true);
+    expect(inSession({ latestAction: null, lastChange: null, sessionStarts: [] }, now)).toBe(false);
+  });
+
+  it("reads one in session every day and one out of session once a week", () => {
+    const yesterday = new Date("2026-12-08T11:00:00Z");
+    expect(dueForUpdate({ ...quiet, lastChecked: null }, now)).toBe(true);
+    expect(dueForUpdate({ ...quiet, lastChecked: yesterday }, now)).toBe(false);
+    expect(dueForUpdate({ ...quiet, lastChecked: new Date("2026-12-02T11:05:00Z") }, now)).toBe(true);
+    expect(dueForUpdate({ ...quiet, lastChecked: new Date("2026-12-04T11:00:00Z") }, now)).toBe(false);
+    expect(dueForUpdate({ ...quiet, latestAction: day("2026-12-05"), lastChecked: yesterday }, now)).toBe(true);
+  });
+});

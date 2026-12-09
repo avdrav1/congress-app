@@ -168,3 +168,37 @@ export function billFromApi(b: ApiBill) {
     people: [...people.values()],
   };
 }
+
+const DAY_MS = 86_400_000;
+/** A legislature counts as in session this long after its last recorded action, or either side of a session's first day. */
+export const IN_SESSION_DAYS = 14;
+/** How often a legislature that is out of session is still looked at, so a session that starts unannounced is noticed. */
+export const OUT_OF_SESSION_EVERY_DAYS = 7;
+
+export interface UpdateSigns {
+  /** The newest action on any of the state's bills. */
+  latestAction: Date | null;
+  /** The newest change Open States has made to any of the state's bills, as far as the site has read. */
+  lastChange: Date | null;
+  /** The first day of each session on record. */
+  sessionStarts: (Date | null)[];
+  /** When the daily update last finished reading this state. */
+  lastChecked: Date | null;
+}
+
+/**
+ * Whether a legislature is in session, as far as the record shows: a bill
+ * moved or its record changed in the past two weeks, or a session opens or
+ * opened within two weeks of today. The sessions' own end dates are not used;
+ * many are wrong or missing.
+ */
+export function inSession(signs: Pick<UpdateSigns, "latestAction" | "lastChange" | "sessionStarts">, now: Date): boolean {
+  const near = (d: Date | null, before: number, after: number) => !!d && d.getTime() >= now.getTime() - before * DAY_MS && d.getTime() <= now.getTime() + after * DAY_MS;
+  return near(signs.latestAction, IN_SESSION_DAYS, 1) || near(signs.lastChange, IN_SESSION_DAYS, 1) || signs.sessionStarts.some((d) => near(d, IN_SESSION_DAYS, IN_SESSION_DAYS));
+}
+
+/** Whether the daily update should read a state now: always when in session, once a week when not. */
+export function dueForUpdate(signs: UpdateSigns, now: Date): boolean {
+  if (!signs.lastChecked || inSession(signs, now)) return true;
+  return now.getTime() - signs.lastChecked.getTime() >= (OUT_OF_SESSION_EVERY_DAYS - 0.5) * DAY_MS;
+}

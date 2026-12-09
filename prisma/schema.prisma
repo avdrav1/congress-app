@@ -723,6 +723,8 @@ model StateLegislature {
   loadedAt       DateTime
   /// The latest change Open States had made to any bill here when the data was last read. Updates ask for what changed after it.
   dataThrough    DateTime?
+  /// When the daily update last finished reading this state's changes, whether or not there were any.
+  updatesCheckedAt DateTime?
 
   sessions    StateSession[]
   legislators StateLegislator[]

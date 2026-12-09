@@ -1,6 +1,6 @@
 import pg from "pg";
 import { fetchPolite } from "../http";
-import { type ApiBill, type ApiPerson, billFromApi, billKind, castOf, dayOf, milestones, readerUrl, stateBillId, stateOfJurisdiction, stateSessionId, tally } from "../parsers/openstates";
+import { type ApiBill, type ApiPerson, billFromApi, billKind, castOf, dueForUpdate, dayOf, milestones, readerUrl, stateBillId, stateOfJurisdiction, stateSessionId, tally } from "../parsers/openstates";
 import type { Db } from "../../lib/db";
 import { chunk, type Job } from "./shared";
 
@@ -262,6 +262,9 @@ const MAX_PAGES_PER_STATE = 150;
  * the bills changed since the last read, with their actions, sponsors and
  * votes. Needs OPENSTATES_API_KEY. `--state GA` does one state.
  *
+ * The free key allows few requests a day, so a legislature that is out of
+ * session is read once a week instead of daily; see `dueForUpdate`.
+ *
  * Progress is saved after every page, so a run that stops early (the request
  * limit, a failure) loses nothing. The API does not carry the words of a
  * bill; those come only with the monthly load.
@@ -271,7 +274,13 @@ export const stateUpdatesJob: Job = async (db, opts) => {
   if (!key) throw new Error("OPENSTATES_API_KEY is not set");
   const states = await db.stateLegislature.findMany({ where: opts.state && opts.state !== "ALL" ? { state: opts.state } : {}, orderBy: { dataThrough: { sort: "asc", nulls: "first" } } });
   // The stalest state goes first, so a run cut short by the request limit never leaves the same states waiting.
-  const stats = { states: states.length, requests: 0, bills: 0, votes: 0, newLegislators: 0, statesBehind: 0, failed: 0, hitRequestLimit: false };
+  const stats = { states: states.length, outOfSession: 0, requests: 0, bills: 0, votes: 0, newLegislators: 0, statesBehind: 0, failed: 0, hitRequestLimit: false };
+  const now = new Date();
+  const [latestActions, sessionStarts] = await Promise.all([
+    // Some bills carry a date still to come, such as the day a law takes effect; those say nothing about activity now.
+    db.stateBill.groupBy({ by: ["state"], where: { latestActionDate: { lte: new Date(now.getTime() + 86_400_000) } }, _max: { latestActionDate: true } }),
+    db.stateSession.findMany({ select: { state: true, startDate: true } }),
+  ]);
 
   const get = async <T>(path: string): Promise<T> => {
     stats.requests++;
@@ -281,6 +290,17 @@ export const stateUpdatesJob: Job = async (db, opts) => {
   };
 
   for (const leg of states) {
+    // Requests are scarce, so a legislature that is out of session is read once a week. Naming a state reads it regardless.
+    const signs = {
+      latestAction: latestActions.find((a) => a.state === leg.state)?._max.latestActionDate ?? null,
+      sessionStarts: sessionStarts.filter((x) => x.state === leg.state).map((x) => x.startDate),
+      lastChange: leg.dataThrough,
+      lastChecked: leg.updatesCheckedAt,
+    };
+    if ((!opts.state || opts.state === "ALL") && !dueForUpdate(signs, now)) {
+      stats.outOfSession++;
+      continue;
+    }
     try {
       const code = leg.state.toLowerCase();
       const known = new Set((await db.stateLegislator.findMany({ where: { state: leg.state }, select: { id: true } })).map((l) => l.id));
@@ -340,6 +360,7 @@ export const stateUpdatesJob: Job = async (db, opts) => {
         if (last) break;
       }
       if (pages >= MAX_PAGES_PER_STATE) stats.statesBehind++;
+      else await db.stateLegislature.update({ where: { state: leg.state }, data: { updatesCheckedAt: now } });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (message.includes("HTTP 429")) {
