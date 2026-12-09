@@ -1,0 +1,11 @@
+[Unit]
+Description=Suffragia: daily check for new state bill text and summaries
+
+[Timer]
+# 03:30 local time; if the machine was off or asleep, soon after it is next up.
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

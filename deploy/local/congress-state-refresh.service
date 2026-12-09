@@ -1,0 +1,13 @@
+# A user unit for the machine where Claude Code is signed in (not the server).
+# Install: see "Keeping state summaries current" in the README.
+[Unit]
+Description=Suffragia: reload state bill text monthly and summarize new state laws
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/Projects/congress-app/deploy/local/state-refresh.sh
+StandardOutput=append:%h/Projects/congress-app/data/state-refresh/refresh.log
+StandardError=append:%h/Projects/congress-app/data/state-refresh/refresh.log
+TimeoutStartSec=20h
+Nice=10

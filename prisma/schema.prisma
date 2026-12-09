@@ -859,6 +859,20 @@ model StateBillText {
   text   String
 }
 
+/// A plain-English summary of a state bill, written by an AI model from the
+/// stored text. One per bill. Deliberately not tied to the bill's row: a state
+/// load replaces whole sessions, and the summaries must outlive that.
+model StateBillSummary {
+  billId    String    @id
+  headline  String
+  points    String[]
+  model     String
+  /// The document the summarized words came from, and how long they were.
+  textUrl   String?
+  textChars Int
+  createdAt DateTime  @default(now())
+}
+
 model StateVote {
   /// Open States' id for the vote, e.g. "ocd-vote/3735…".
   id        String       @id

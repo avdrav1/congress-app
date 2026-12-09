@@ -7,7 +7,7 @@ import { Steps, type Step } from "@/components/steps";
 import { formatDay, stateName } from "@/lib/format";
 import { readStateDistricts } from "@/lib/location";
 import { chamberName, furthestStep, legislatorPath } from "@/lib/state-facts";
-import { getStateBill, getStatePositionsOnBill, getYourStateLegislators } from "@/lib/state-queries";
+import { getStateBill, getStatePlainSummary, getStatePositionsOnBill, getYourStateLegislators } from "@/lib/state-queries";
 
 const validId = (id: string) => /^[a-z]{2}-[a-z0-9_]{1,60}-[a-z0-9-]{1,60}$/.test(id);
 const load = (id: string) => (validId(id) ? getStateBill(id) : null);
@@ -30,6 +30,7 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const bill = await load(id);
   if (!bill) notFound();
+  const plain = await getStatePlainSummary(bill.id);
   const place = stateName(bill.state);
   const legislature = bill.session.legislature;
   const names = { upper: legislature.upperName ?? "Senate", lower: legislature.lowerName ?? "House" };
@@ -122,6 +123,25 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
           {bill.kind !== "bill" && <p className="source meta">This is a {bill.kind}, not a bill. Many resolutions honor a person or mark an occasion and change no law.</p>}
         </div>
       </section>
+
+      {plain && (
+        <section className="section">
+          <div className="container opens">
+            <h2 className="side-head">What it does</h2>
+            <p className="gist">{plain.headline}</p>
+            <ul className="points">
+              {plain.points.map((point, i) => (
+                <li key={i}>{point}</li>
+              ))}
+            </ul>
+            <p className="meta">
+              Written by an AI model from {plain.textUrl ? <a href={plain.textUrl}>the text of the bill</a> : "the text of the bill"} as the
+              state published it. It can contain mistakes, and state files do not always show clearly what a bill adds and removes. The
+              state&rsquo;s own record is the authority.
+            </p>
+          </div>
+        </section>
+      )}
 
       {bill.votes.length > 0 && (
         <section className="section">

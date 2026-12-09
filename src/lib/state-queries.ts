@@ -5,6 +5,7 @@
 import { cacheLife } from "next/cache";
 import { db } from "./db";
 import { parseWeek } from "./digest";
+import { plainSummariesOn } from "./queries";
 import { loadStateDigest } from "./state-digest";
 import { seatCovers } from "./state-facts";
 
@@ -205,4 +206,12 @@ export async function getStateDigest(week: string, state: string, upper: string 
   cacheLife("hours");
   const weekStart = parseWeek(week);
   return weekStart ? loadStateDigest(db, { weekStart, state, upper, lower }) : null;
+}
+
+/** The AI-written summary of a state bill, when one exists and summaries are switched on. */
+export async function getStatePlainSummary(billId: string) {
+  "use cache";
+  cacheLife("hours");
+  if (!plainSummariesOn()) return null;
+  return db.stateBillSummary.findUnique({ where: { billId }, select: { headline: true, points: true, textUrl: true } });
 }

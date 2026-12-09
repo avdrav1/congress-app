@@ -280,3 +280,42 @@ describe("state votes in the weekly email", () => {
     expect(digestMail(to, empty).text).toBe(mail.text);
   });
 });
+
+import { readClaudeCodeOutput, stateSystemPrompt } from "../src/lib/state-summarize";
+
+describe("state summaries through Claude Code", () => {
+  it("builds the state instructions from the federal ones", () => {
+    const prompt = stateSystemPrompt();
+    expect(prompt).toContain("bills passed by state legislatures");
+    expect(prompt).not.toContain("before the United States Congress");
+    expect(prompt).toContain("two to four points");
+    expect(prompt).not.toContain("two to five points");
+    expect(prompt).toContain("must never mention the file");
+  });
+
+  const line = (o: object) => JSON.stringify(o);
+  it("reads the summary, the cost and how much of the limit is used", () => {
+    const r = readClaudeCodeOutput(
+      [
+        line({ type: "system", subtype: "init" }),
+        line({ type: "rate_limit_event", rate_limit_info: { status: "allowed", unifiedWindows: { seven_day: { utilization: 0.08, status: "allowed" } } } }),
+        line({ type: "result", subtype: "success", is_error: false, total_cost_usd: 0.05, usage: { input_tokens: 2, cache_creation_input_tokens: 900, output_tokens: 300 }, structured_output: { headline: " Names a state bird. ", points: ["One.", " ", "Two."] } }),
+      ].join("\n"),
+    );
+    expect(r.summary).toEqual({ headline: "Names a state bird.", points: ["One.", "Two."] });
+    expect(r.error).toBeNull();
+    expect(r.listCost).toBe(0.05);
+    expect(r.inputTokens).toBe(902);
+    expect(r.windows).toEqual({ seven_day: 0.08 });
+    expect(r.limit).toBe(false);
+  });
+  it("recognises a usage limit and a reply without a summary", () => {
+    const limited = readClaudeCodeOutput(line({ type: "result", subtype: "success", is_error: true, api_error_status: 429, result: "You have hit your usage limit" }));
+    expect(limited.summary).toBeNull();
+    expect(limited.limit).toBe(true);
+    const rejected = readClaudeCodeOutput(line({ type: "rate_limit_event", rate_limit_info: { status: "rejected", unifiedWindows: { five_hour: { utilization: 1, status: "rejected" } } } }));
+    expect(rejected.limit).toBe(true);
+    expect(readClaudeCodeOutput(line({ type: "result", subtype: "success", is_error: false, structured_output: { headline: "", points: [] } })).error).toMatch(/did not contain/);
+    expect(readClaudeCodeOutput("not json").error).toMatch(/no result/);
+  });
+});

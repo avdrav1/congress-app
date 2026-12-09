@@ -17,7 +17,7 @@ const PlainSummary = z.object({
 });
 export type PlainSummary = z.infer<typeof PlainSummary>;
 
-const SYSTEM = `You write short summaries of bills and resolutions before the United States Congress for a public website. The readers are members of the general public who want to know what their representatives are voting on. Most have no legal or political background, and they come from every part of the political spectrum.
+export const SYSTEM = `You write short summaries of bills and resolutions before the United States Congress for a public website. The readers are members of the general public who want to know what their representatives are voting on. Most have no legal or political background, and they come from every part of the political spectrum.
 
 The site exists so that people can read the record and judge it for themselves, so a summary must describe what the text does and stop there. The same summary has to read as fair to someone who supports the measure and to someone who opposes it. That means:
 

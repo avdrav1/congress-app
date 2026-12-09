@@ -12,6 +12,7 @@
     "ingest": "tsx src/ingest/run.ts",
     "lookup": "tsx src/scripts/lookup.ts",
     "summarize": "tsx src/scripts/summarize.ts",
+    "summarize:states": "tsx src/scripts/summarize-states.ts",
     "digest:send": "tsx src/scripts/send-digest.ts",
     "db:up": "docker compose up -d",
     "db:migrate": "prisma migrate dev",
