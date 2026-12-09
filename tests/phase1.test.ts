@@ -107,7 +107,7 @@ describe("digestMail", () => {
   const mail = digestMail({ email: "a@example.com", token: "tok", state: "VT", district: 0 }, digest);
 
   it("says how the member voted and links to stop", () => {
-    expect(mail.subject).toBe("Your Congress this week: Nov 30, 2026 to Dec 6, 2026");
+    expect(mail.subject).toBe("Suffragia this week: Nov 30, 2026 to Dec 6, 2026");
     expect(mail.text).toContain("Pat <Example>: Yes");
     expect(mail.text).toContain("Passed, 220 to 210");
     expect(mail.text).toContain("/unsubscribe?token=tok");

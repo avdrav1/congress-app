@@ -19,7 +19,7 @@ const body = Source_Serif_4({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Your Congress", template: "%s | Your Congress" },
+  title: { default: "Suffragia", template: "%s | Suffragia" },
   description: "Find your representative and senators, and see how they voted, in plain English from the official record.",
 };
 
@@ -29,8 +29,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         <header className="site-nav">
           <div className="container">
-            <Link href="/" className="wordmark" aria-label="Your Congress, home">
-              Your Congress
+            <Link href="/" className="wordmark" aria-label="Suffragia, home">
+              Suffragia
             </Link>
             <nav className="site-nav__links" aria-label="Main">
               <Link href="/digest">Weekly digest</Link>

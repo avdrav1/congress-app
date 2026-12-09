@@ -29,7 +29,7 @@ export async function sendMail(mail: Mail): Promise<void> {
     return;
   }
   transport ??= nodemailer.createTransport(process.env.SMTP_URL);
-  await transport.sendMail({ from: process.env.MAIL_FROM || "Your Congress <digest@localhost>", ...mail });
+  await transport.sendMail({ from: process.env.MAIL_FROM || "Suffragia <digest@localhost>", ...mail });
 }
 
 export function unsubscribeHeaders(token: string): Record<string, string> {
@@ -43,7 +43,7 @@ export function confirmationMail(to: string, token: string, place: string): Mail
   const link = appUrl(`/subscribe/confirm?token=${token}`);
   return {
     to,
-    subject: "Confirm your weekly digest from Your Congress",
+    subject: "Confirm your weekly digest from Suffragia",
     text: [
       `Someone, probably you, asked for the weekly digest for ${place} at this address.`,
       "",

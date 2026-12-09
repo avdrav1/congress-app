@@ -92,7 +92,7 @@ export function digestMail(
 
   const html = `<!doctype html><html lang="en"><body style="margin:0;padding:24px;background:#f7f5f0;color:#1c1b22;font:16px/1.5 Georgia,serif">
 <div style="max-width:640px;margin:0 auto">
-<p style="font:800 22px/1.1 Arial,sans-serif;margin:0 0 8px">Your Congress</p>
+<p style="font:800 22px/1.1 Arial,sans-serif;margin:0 0 8px">Suffragia</p>
 <p style="margin:0 0 24px;border-bottom:4px solid #1c1b22;padding-bottom:16px">${esc(intro)}</p>
 ${parts.length ? "" : `<p>${esc(quiet)}</p>`}
 ${parts
@@ -112,5 +112,5 @@ ${s.items
 You are receiving this because you asked for the weekly digest for ${esc(place)}. <a href="${esc(unsubscribe)}" style="color:#1c1b22">Stop these emails</a>.</p>
 </div></body></html>`;
 
-  return { to: to.email, subject: `Your Congress this week: ${weekLabel(d)}`, text, html, headers: unsubscribeHeaders(to.token) };
+  return { to: to.email, subject: `Suffragia this week: ${weekLabel(d)}`, text, html, headers: unsubscribeHeaders(to.token) };
 }

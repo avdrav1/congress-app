@@ -27,7 +27,7 @@ async function Unsubscribe({ searchParams }: Pick<PageProps<"/unsubscribe">, "se
           <p className="lead">No more emails will be sent to that address.</p>
         </div>
         <Link className="btn" href="/">
-          Back to Your Congress
+          Back to Suffragia
         </Link>
       </>
     );
