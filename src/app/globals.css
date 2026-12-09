@@ -319,3 +319,7 @@ td.cast:has(.votebar) { width: 11rem; }
   table.stack td.cast:has(.votebar) { width: auto; }
   .votebar { max-width: 16rem; }
 }
+
+/* State bill search: the filters under the search box */
+.filters { display: grid; grid-template-columns: minmax(0, 16rem) minmax(0, 18rem) auto; gap: var(--space-md) var(--space-lg); align-items: end; }
+@media (max-width: 40rem) { .filters { grid-template-columns: minmax(0, 1fr); } }

@@ -811,6 +811,7 @@ model StateBill {
   text     StateBillText?
 
   @@index([state, latestActionDate])
+  @@index([latestActionDate])
   @@index([sessionId, kind])
 }
 

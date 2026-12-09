@@ -38,6 +38,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/omnibus">Biggest laws</Link>
               <Link href="/hearings">Hearings</Link>
               <Link href="/laws">After laws pass</Link>
+              <Link href="/state/bills">State bills</Link>
               <a href="#sources">Sources</a>
             </nav>
           </div>

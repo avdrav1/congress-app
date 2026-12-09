@@ -90,6 +90,7 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/omnibus/[id]/[seq]` | One provision's words, and the bills that share its wording |
 | `/funnel` | How many bills get past committee, pass a chamber and become law, overall, by subject and by committee; `?congress=N` for an earlier Congress |
 | `/state/legislators/[id]` | A state legislator: seat, latest floor votes, bills and resolutions led |
+| `/state/bills` | Browse and search state bills: `?q=` words in a title or a bill number, `?state=GA` (or `all`), `?step=passed` or `law`, `?kind=all` to include resolutions, `?page=N` |
 | `/state/bills/[id]` | A state bill: how far it got, sponsors, floor votes (and how your own state legislators voted), actions |
 
 The district and the chosen issues are kept in cookies. There are no accounts.

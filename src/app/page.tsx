@@ -180,6 +180,9 @@ async function YourStateLegislators({ state }: { state: string }) {
               columns={legislators.map((l) => ({ id: l.id, label: l.name }))}
               chamberNames={{ upper: legislature.upperName ?? "Senate", lower: legislature.lowerName ?? "House" }}
             />
+            <p className="source label">
+              <Link href={`/state/bills?state=${state}`}>Browse and search {place} bills</Link>
+            </p>
           </div>
         </section>
       )}

@@ -122,3 +122,77 @@ export async function getStatePositionsOnBill(billId: string, legislatorIds: str
     select: { ...stateVoteRow, positions: { where: { legislatorId: { in: legislatorIds } }, select: { legislatorId: true, cast: true } } },
   });
 }
+
+/** The states whose legislatures are loaded, for the browse page's menu. */
+export async function getLoadedStates(): Promise<string[]> {
+  "use cache";
+  cacheLife("hours");
+  return (await db.stateLegislature.findMany({ select: { state: true }, orderBy: { state: "asc" } })).map((l) => l.state);
+}
+
+export const STATE_BILLS_PER_PAGE = 25;
+export type StateBillStep = "any" | "passed" | "law";
+
+export interface StateBillSearch {
+  /** Words from a title, or a bill number such as "HB 651". Empty lists the latest. */
+  query: string;
+  /** Two-letter code, or null for every state. */
+  state: string | null;
+  step: StateBillStep;
+  /** Resolutions are left out unless asked for: most honor a person or mark an occasion. */
+  resolutions: boolean;
+  /** Counted from 1. */
+  page: number;
+}
+
+/** State bills that match, the latest action first. `more` says whether another page follows. */
+export async function searchStateBills({ query, state, step, resolutions, page }: StateBillSearch) {
+  "use cache";
+  cacheLife("hours");
+  const q = query.trim().slice(0, 200);
+  const skip = (Math.max(1, Math.min(page, 400)) - 1) * STATE_BILLS_PER_PAGE;
+  const where = {
+    ...(state ? { state } : {}),
+    ...(resolutions ? {} : { kind: "bill" }),
+    ...(step === "law"
+      ? { OR: [{ signedDate: { not: null } }, { becameLawDate: { not: null } }] }
+      : step === "passed"
+        ? { OR: [{ passedLowerDate: { not: null } }, { passedUpperDate: { not: null } }, { signedDate: { not: null } }, { becameLawDate: { not: null } }] }
+        : {}),
+  };
+  const select = {
+    id: true, state: true, identifier: true, title: true, kind: true, latestActionDate: true, latestActionText: true,
+    passedLowerDate: true, passedUpperDate: true, signedDate: true, vetoedDate: true, becameLawDate: true,
+    session: { select: { legislature: { select: { name: true, upperName: true, lowerName: true } } } },
+  } as const;
+  const order = [{ latestActionDate: { sort: "desc", nulls: "last" } }, { id: "asc" }] as const;
+
+  if (!q) {
+    // Bills with no action on record are left out of the browse list, which lets the database walk its date index.
+    // So are the few whose latest entry is a date still to come (the day a law takes effect), which would otherwise lead every list.
+    const rows = await db.stateBill.findMany({
+      where: { ...where, latestActionDate: { lte: new Date(Date.now() + 86_400_000) } },
+      orderBy: [{ latestActionDate: "desc" }, { id: "asc" }],
+      skip,
+      take: STATE_BILLS_PER_PAGE + 1,
+      select,
+    });
+    return { bills: rows.slice(0, STATE_BILLS_PER_PAGE), more: rows.length > STATE_BILLS_PER_PAGE };
+  }
+  // The index covers the number and the title together, so "HB 651" and "school zone cameras" both work.
+  const hits = await db.$queryRaw<{ id: string }[]>`
+    select b.id from "StateBill" b, websearch_to_tsquery('english', ${q}) query
+     where to_tsvector('english', b."identifier" || ' ' || b."title") @@ query
+       and (${state}::text is null or b.state = ${state})
+     order by b."latestActionDate" desc nulls last
+     limit 5000`;
+  if (!hits.length) return { bills: [], more: false };
+  const rows = await db.stateBill.findMany({
+    where: { ...where, id: { in: hits.map((h) => h.id) } },
+    orderBy: [...order],
+    skip,
+    take: STATE_BILLS_PER_PAGE + 1,
+    select,
+  });
+  return { bills: rows.slice(0, STATE_BILLS_PER_PAGE), more: rows.length > STATE_BILLS_PER_PAGE, capped: hits.length === 5000 };
+}
