@@ -857,9 +857,26 @@ model StateBillSponsor {
 model StateBillText {
   billId String    @id
   bill   StateBill @relation(fields: [billId], references: [id], onDelete: Cascade)
-  /// The state's document the words were taken from.
-  url    String?
-  text   String
+  /// The state's document the words were taken from, and the state's label for it ("Enrolled", "Senate Amendment 2").
+  url       String?
+  note      String?
+  /// True when that document is an amendment to the bill and not the bill.
+  amendment Boolean @default(false)
+  /// For an amendment: the newest full version of the bill the state lists, to link to and to read instead.
+  fullUrl   String?
+  fullNote  String?
+  text      String
+}
+
+/// The words of a bill's full version, fetched from the state's own site
+/// because Open States holds only an amendment. Not tied to the bill's row,
+/// so it outlives a reload of the session.
+model StateBillFullText {
+  billId    String   @id
+  url       String
+  note      String?
+  text      String
+  fetchedAt DateTime @default(now())
 }
 
 /// A plain-English summary of a state bill, written by an AI model from the

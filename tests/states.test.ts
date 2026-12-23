@@ -319,3 +319,63 @@ describe("state summaries through Claude Code", () => {
     expect(readClaudeCodeOutput("not json").error).toMatch(/no result/);
   });
 });
+
+import { bestLink, cleanPdfText, htmlToText, isAmendmentNote, pickFullVersion, versionRank } from "../src/lib/state-text";
+
+describe("which of a state bill's documents is the bill", () => {
+  it("knows an amendment by its label", () => {
+    for (const note of ["Senate Amendment 2", "House Committee Amendment, #1204, EDUC, Adopted", "Senate Proposal of Amendment (Unofficial)", "Senate Amendments to A-Engrossed", "Sen Floor Amend 1 AM 39 0461", "Motion to Adopt - Adopted Roll Call 1126", "Senate Floor Bureau Note, #807, Edmonds, Adopted", "SA 2 to HB 190", "von Gillern AM3035", "Amendment #2026-0412h"]) {
+      expect(isAmendmentNote(note), note).toBe(true);
+    }
+  });
+
+  it("does not mistake an amended bill for an amendment", () => {
+    for (const note of ["Introduced", "Enrolled", "01/30/26 - Amended Senate", "As Amended by Senate Committee", "{As Amended by House Committee of the Whole}", "Senate Substitute Amendment 1", "SECOND ENGROSSMENT with House Amendments", "HB0123.002.001_Amendments-in-Context_final-full.pdf", "Printer's No. PN1131", null, ""]) {
+      expect(isAmendmentNote(note), String(note)).toBe(false);
+    }
+  });
+
+  it("ranks later versions above earlier ones", () => {
+    const inOrder = ["HB12 Original", "HB12 Engrossed", "HB12 Reengrossed", "HB12 Re-Reengrossed", "HB12 Enrolled", "HB12 Act 301"];
+    const ranks = inOrder.map((n) => versionRank(n)!);
+    expect([...ranks].sort((a, b) => a - b)).toEqual(ranks);
+    expect(versionRank("B-Engrossed")!).toBeGreaterThan(versionRank("A-Engrossed")!);
+    expect(versionRank("SECOND ENGROSSMENT")!).toBeGreaterThan(versionRank("FIRST ENGROSSMENT")!);
+    expect(versionRank("Printer's No. PN2210")!).toBeGreaterThan(versionRank("Printer's No. PN1131")!);
+    expect(versionRank("As Passed by Both House and Senate (Official)")!).toBeGreaterThan(versionRank("As Passed by Both House and Senate (Unofficial)")!);
+    expect(versionRank("As Enacted")!).toBeGreaterThan(versionRank("As Passed by Both House and Senate (Official)")!);
+  });
+
+  it("passes over documents that are not a version of the bill", () => {
+    for (const note of ["Act Summary", "Fiscal Note", "Senate Amendment 1", "Minority Report A-Engrossed", "Conference Committee Report, #5, House Adopted", "Amended Excerpts 1/30/2026 10:56:35"]) {
+      expect(versionRank(note), note).toBeNull();
+    }
+  });
+
+  it("picks the newest full version and its PDF", () => {
+    const pdf = (name: string) => ({ url: `https://example.gov/${name}.pdf`, mediaType: "application/pdf" });
+    const picked = pickFullVersion([
+      { note: "Introduced", date: "", links: [pdf("int"), { url: "https://example.gov/int.html", mediaType: "text/html" }] },
+      { note: "Senate Amendment 1", date: "", links: [pdf("sa1")] },
+      { note: "Enrolled", date: "", links: [{ url: "https://example.gov/enr.html", mediaType: "text/html" }, pdf("enr")] },
+      { note: "Engrossed", date: "", links: [pdf("eng")] },
+      { note: "Act Summary", date: "", links: [pdf("summary")] },
+    ]);
+    expect(picked).toEqual({ url: "https://example.gov/enr.pdf", note: "Enrolled" });
+  });
+
+  it("finds nothing when only amendments or unreadable files are listed", () => {
+    expect(pickFullVersion([{ note: "House Amendment 3", date: "", links: [{ url: "https://example.gov/a.pdf", mediaType: "application/pdf" }] }])).toBeNull();
+    expect(pickFullVersion([{ note: "Introduced", date: "", links: [{ url: "https://example.gov/a.doc", mediaType: "application/msword" }] }])).toBeNull();
+    expect(bestLink([])).toBeNull();
+  });
+
+  it("drops margin line numbers and page numbers from a PDF's text", () => {
+    const raw = "HOUSE BILL 12\n1      AN ACT\n2      relating to schools.\n3\n\n- 1 -\n\fPage 2 of 9\n 12    Section 1. In 2026 the board\n       shall report.";
+    expect(cleanPdfText(raw)).toBe("HOUSE BILL 12\nAN ACT\nrelating to schools.\n\nSection 1. In 2026 the board\n       shall report.");
+  });
+
+  it("reads the words out of a web page", () => {
+    expect(htmlToText("<html><head><title>x</title><style>p{}</style></head><body><p>Section 1.&nbsp;A &amp; B</p><p>&#167; 2 &ldquo;shall&rdquo;</p><script>var a=1</script></body></html>")).toBe("Section 1. A & B\n§ 2 “shall”");
+  });
+});

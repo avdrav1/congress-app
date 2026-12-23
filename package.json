@@ -13,6 +13,7 @@
     "lookup": "tsx src/scripts/lookup.ts",
     "summarize": "tsx src/scripts/summarize.ts",
     "summarize:states": "tsx src/scripts/summarize-states.ts",
+    "texts:states": "tsx src/scripts/fetch-state-texts.ts",
     "digest:send": "tsx src/scripts/send-digest.ts",
     "seed:calls": "tsx src/scripts/seed-calls.ts",
     "db:up": "docker compose up -d",

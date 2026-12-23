@@ -108,7 +108,7 @@ export async function getStateBill(id: string) {
       sponsors: { orderBy: [{ primary: "desc" }, { id: "asc" }], select: { name: true, primary: true, legislator: { select: { id: true, name: true, party: true } } } },
       actions: { orderBy: [{ date: "desc" }, { seq: "desc" }], take: ACTIONS_SHOWN, select: { date: true, text: true, chamber: true } },
       votes: { orderBy: [{ votedAt: "desc" }, { id: "asc" }], select: stateVoteRow },
-      text: { select: { url: true } },
+      text: { select: { url: true, amendment: true, fullUrl: true } },
       _count: { select: { actions: true } },
     },
   });

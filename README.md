@@ -29,6 +29,7 @@ After pulling a change to `prisma/schema.prisma`, run `pnpm db:migrate` and rest
 | `pnpm lookup "<address>"` or `pnpm lookup <zip>` | Show the members for an address or ZIP code |
 | `pnpm summarize` | Write plain-English summaries with Claude for bills that were voted on or became law |
 | `pnpm summarize:states` | Write plain-English summaries of state bills that passed a chamber or became law (laws first; `--laws-only` for those alone), through Claude Code signed in with a Claude plan (not the API). Run it on a machine where `claude` is signed in; it stops by itself at the plan's usage limit and resumes on the next run |
+| `pnpm texts:states` | Fetch the full text of state bills for which Open States holds only an amendment, from the state's own site (needs `pdftotext`) |
 | `pnpm digest:send` | Email last week's digest to confirmed subscribers, with their state legislators' votes when they subscribed from a street address |
 | `pnpm seed:calls` | Add made-up call reports for every sitting member, so the call pages have something to show in development; `--clear` removes them. Refuses to run where `APP_URL` names a public site |
 | `pnpm test` | Unit tests (parsers, date maths, lookups, digest, call reports) |
@@ -126,10 +127,12 @@ The restored database is about 26 GB before indexes. Errors about the `postgis` 
 State summaries are written through Claude Code signed in with a Claude plan, so they are made on a personal machine and copied to the server, which has no Claude login. `deploy/local/state-refresh.sh` does the whole round and is safe to run at any time:
 
 1. When Open States has published a newer monthly download (on the 1st), it fetches and restores it beside the copy in use, swaps the two once the new one is whole, and reloads the sessions that were running in the last four months. This is how the words of new bills arrive, so a new law can wait up to a month for its summary.
-2. It runs `pnpm summarize:states` for bills that passed a chamber or became law and have text but no summary, or whose text has changed since, stopping at 70% of any of the plan's usage limits (`STATE_REFRESH_STOP_AT`) so the plan stays usable for other work.
-3. It copies the summaries to the server.
+2. It runs `pnpm texts:states` (see below), then `pnpm summarize:states` for bills that passed a chamber or became law and have text but no summary, or whose text has changed since, stopping at 70% of any of the plan's usage limits (`STATE_REFRESH_STOP_AT`) so the plan stays usable for other work.
+3. It copies the summaries to the server, removes there any that were withdrawn here, and copies which document each bill's "Read the text" link goes to where that was corrected.
 
 Summaries are not tied to a bill's row, because a reload replaces whole sessions; they are matched by the bill's id.
+
+Open States keeps the words of one document per bill, and in some states (Louisiana, Illinois, Arkansas, Oregon, Vermont and others, about 2% of bills) that document is an amendment, not the bill. The state load tells them apart by the state's label for the document, and for an amendment records the newest full version the state lists: "Read the text" goes there, and `pnpm texts:states` downloads it for bills that passed a chamber so the summary describes the bill. A summary that had been written from an amendment is removed. Where a state lists no full version, the bill gets no summary and its link says it leads to an amendment. Which version is newest is judged from labels such as "Engrossed", "Enrolled" and "Act", since most states give no dates.
 
 To run it daily on the machine (a user timer; it catches up after sleep):
 

@@ -33,6 +33,12 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
   const plain = await getStatePlainSummary(bill.id);
   const place = stateName(bill.state);
   const legislature = bill.session.legislature;
+  // Where the stored document is an amendment, link to the full bill if the state lists one, and say so if it does not.
+  const textLink = !bill.text?.amendment
+    ? bill.text?.url && { url: bill.text.url, label: "Read the text" }
+    : bill.text.fullUrl
+      ? { url: bill.text.fullUrl, label: "Read the text" }
+      : bill.text.url && { url: bill.text.url, label: "Read the latest amendment" };
   const names = { upper: legislature.upperName ?? "Senate", lower: legislature.lowerName ?? "House" };
   const leads = bill.sponsors.filter((s) => s.primary);
   const others = bill.sponsors.length - leads.length;
@@ -117,8 +123,8 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
           <p className="source meta">Only steps the state recorded are filled in. A missing step may simply not be labeled in the record.</p>
           <p className="source label">
             {bill.sourceUrl && <a href={bill.sourceUrl}>Full record at the {legislature.name}</a>}
-            {bill.sourceUrl && bill.text?.url && " · "}
-            {bill.text?.url && <a href={bill.text.url}>Read the text</a>}
+            {bill.sourceUrl && textLink && " · "}
+            {textLink && <a href={textLink.url}>{textLink.label}</a>}
           </p>
           {bill.kind !== "bill" && <p className="source meta">This is a {bill.kind}, not a bill. Many resolutions honor a person or mark an occasion and change no law.</p>}
         </div>

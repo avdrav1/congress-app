@@ -11,7 +11,9 @@
  * Takes bills that have stored text and no summary yet, laws first and then
  * the most recently acted on. A bill whose stored text has changed since it
  * was summarized (it was amended on the way) is summarized again. --laws-only
- * keeps to bills that became law. Safe to stop and re-run: each summary is saved as it is written, and
+ * keeps to bills that became law. A bill whose stored text is only an amendment
+ * is summarized from the full text `pnpm texts:states` fetched, or left out
+ * until it has been. Safe to stop and re-run: each summary is saved as it is written, and
  * the job stops by itself when the plan's usage limit is reached. Run it on a
  * machine where `claude` is signed in; the server is not one.
  */
@@ -37,17 +39,20 @@ async function main() {
   const stopAt = arg("stop-at") ? Number(arg("stop-at")) : null;
   const today = new Date();
   const lawsOnly = process.argv.includes("--laws-only");
-  const bills = await db.$queryRaw<{ id: string; state: string; identifier: string; title: string; chars: number }[]>`
-    select b.id, b.state, b.identifier, b.title, length(t.text)::int as chars
+  // Where the stored words are an amendment, the full text fetched from the state stands in; without one the bill is left out.
+  const bills = await db.$queryRaw<{ id: string; state: string; identifier: string; title: string; url: string | null; text: string }[]>`
+    select b.id, b.state, b.identifier, b.title, coalesce(f.url, t.url) as url, coalesce(f.text, t.text) as text
     from "StateBill" b join "StateBillText" t on t."billId" = b.id
+      left join "StateBillFullText" f on f."billId" = b.id and t.amendment and f.url = t."fullUrl"
     where b.kind = 'bill'
       and (b."becameLawDate" is not null or b."signedDate" is not null
            or (not ${lawsOnly} and (b."passedLowerDate" is not null or b."passedUpperDate" is not null)))
-      and length(t.text) between ${MIN_CHARS} and ${MAX_CHARS}
+      and (not t.amendment or f."billId" is not null)
+      and length(coalesce(f.text, t.text)) between ${MIN_CHARS} and ${MAX_CHARS}
       and b."latestActionDate" <= ${today}
       and (${state}::text is null or b.state = ${state})
       and (${since}::date is null or b."introducedDate" >= ${since} or b."latestActionDate" >= ${since})
-      and not exists (select 1 from "StateBillSummary" s where s."billId" = b.id and s."textChars" = length(t.text))
+      and not exists (select 1 from "StateBillSummary" s where s."billId" = b.id and s."textChars" = length(coalesce(f.text, t.text)))
     order by (b."becameLawDate" is not null or b."signedDate" is not null) desc, b."latestActionDate" desc, b.id
     limit ${limit}`;
   console.log(`${bills.length} state ${lawsOnly ? "law(s)" : "bill(s)"} to summarize with ${STATE_SUMMARY_MODEL} through Claude Code, ${concurrency} at a time`);
@@ -62,8 +67,7 @@ async function main() {
       while (next < bills.length && !stopped) {
         const b = bills[next++];
         try {
-          const row = await db.stateBillText.findUnique({ where: { billId: b.id } });
-          if (!row) continue;
+          const row = { url: b.url, text: b.text };
           const s = await summarizeStateBill({ label: `${stateName(b.state)} ${b.identifier}`, title: b.title, text: row.text });
           before ??= { ...planUse.windows };
           await db.stateBillSummary.upsert({

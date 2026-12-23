@@ -2,6 +2,7 @@ import pg from "pg";
 import { fetchPolite } from "../http";
 import { type ApiBill, type ApiPerson, billFromApi, billKind, castOf, dueForUpdate, dayOf, milestones, readerUrl, stateBillId, stateOfJurisdiction, stateSessionId, tally } from "../parsers/openstates";
 import type { Db } from "../../lib/db";
+import { type BillVersion, isAmendmentNote, pickFullVersion } from "../../lib/state-text";
 import { chunk, type Job } from "./shared";
 
 /**
@@ -219,10 +220,34 @@ async function loadState(db: Db, q: Query, state: string, jurisdictionId: string
       // The words of the bills and the individual votes are the bulk of a session, so they are read and written a batch at a time.
       let texts = 0;
       for (const ids of chunk(bills.map((b) => b.id), 300)) {
-        const rows = await q<{ bill_id: string; raw_text: string; url: string | null }>(
-          `select t.bill_id, t.raw_text, l.url from opencivicdata_searchablebill t left join opencivicdata_billversionlink l on l.id = t.version_link_id
+        const rows = await q<{ bill_id: string; raw_text: string; url: string | null; note: string | null }>(
+          `select t.bill_id, t.raw_text, l.url, v.note from opencivicdata_searchablebill t
+             left join opencivicdata_billversionlink l on l.id = t.version_link_id
+             left join opencivicdata_billversion v on v.id = l.version_id
             where t.bill_id = any($1) and not t.is_error and length(t.raw_text) > 200`, [ids]);
-        await db.stateBillText.createMany({ data: rows.map((t) => ({ billId: idOf.get(t.bill_id)!, url: t.url, text: t.raw_text.replace(/\u0000/g, "") })), skipDuplicates: true });
+        // Where the stored words are an amendment, find the newest full version the state lists.
+        const amended = rows.filter((t) => isAmendmentNote(t.note)).map((t) => t.bill_id);
+        const versionsOf = new Map<string, Map<string, BillVersion>>();
+        if (amended.length) {
+          const links = await q<{ bill_id: string; id: string; note: string; date: string; url: string; media_type: string }>(
+            `select v.bill_id, v.id, v.note, v.date, l.url, l.media_type from opencivicdata_billversion v
+               join opencivicdata_billversionlink l on l.version_id = v.id where v.bill_id = any($1)`, [amended]);
+          for (const l of links) {
+            const versions = versionsOf.get(l.bill_id) ?? new Map<string, BillVersion>();
+            const version = versions.get(l.id) ?? { note: l.note, date: l.date ?? "", links: [] };
+            version.links.push({ url: l.url, mediaType: l.media_type });
+            versions.set(l.id, version);
+            versionsOf.set(l.bill_id, versions);
+          }
+        }
+        await db.stateBillText.createMany({
+          data: rows.map((t) => {
+            const amendment = isAmendmentNote(t.note);
+            const full = amendment ? pickFullVersion([...(versionsOf.get(t.bill_id)?.values() ?? [])]) : null;
+            return { billId: idOf.get(t.bill_id)!, url: t.url, note: t.note, amendment, fullUrl: full?.url ?? null, fullNote: full?.note ?? null, text: t.raw_text.replace(/\u0000/g, "") };
+          }),
+          skipDuplicates: true,
+        });
         texts += rows.length;
       }
       let positions = 0;

@@ -79,6 +79,8 @@ reload() {
 summarize() {
   if pgrep -f "scripts/summarize-states.ts" > /dev/null; then say "a summary run is already going; leaving it to finish"; return 0; fi
   year="$(date -u -d '4 months ago' +%Y)"
+  # Bills for which Open States holds only an amendment: fetch the full text from the state first.
+  say "$(pnpm -s texts:states --year "$year" 2>&1 | tail -n 1)"
   say "summarizing bills since $year without a summary (at most $LIMIT, stopping at $STOP_AT of a plan limit)"
   pnpm -s summarize:states --year "$year" --limit "$LIMIT" --concurrency 3 --stop-at "$STOP_AT" 2>&1 | grep -vE "^  [0-9]+ written"
 }
@@ -99,10 +101,32 @@ copy() {
     cat "$STATE_DIR/summaries.tsv"
     echo '\.'
     echo 'insert into "StateBillSummary" select * from incoming on conflict ("billId") do update set headline = excluded.headline, points = excluded.points, model = excluded.model, "textUrl" = excluded."textUrl", "textChars" = excluded."textChars", "createdAt" = excluded."createdAt" where "StateBillSummary"."createdAt" < excluded."createdAt";'
+    # Summaries withdrawn here are withdrawn there, unless most of them are gone, which would be a fault on this side.
+    echo 'delete from "StateBillSummary" s where not exists (select 1 from incoming i where i."billId" = s."billId") and (select count(*) from incoming) > 0.8 * (select count(*) from "StateBillSummary");'
     echo 'commit;'
   } | ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "$remote" || { say "copying to the server failed"; return 1; }
+  copy_links || return 1
   rm -f "$STATE_DIR/summaries.tsv"
   say "copied $rows summaries to the server"
+}
+
+# Which document each bill's "Read the text" link goes to, where Open States holds an amendment.
+copy_links() {
+  has="$(ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "$remote -At -c \"select count(*) from information_schema.columns where table_name = 'StateBillText' and column_name = 'fullUrl'\"" 2>/dev/null)"
+  [ "$has" = "1" ] || { say "the server does not have the full-version columns yet (release the app first); not copying links"; return 0; }
+  $DB psql -U congress -d congress -c 'copy (select "billId", note, "fullUrl", "fullNote" from "StateBillText" where amendment) to stdout' > "$STATE_DIR/links.tsv" || return 1
+  links="$(wc -l < "$STATE_DIR/links.tsv")"
+  {
+    echo 'begin;'
+    echo 'create temp table incoming ("billId" text, note text, "fullUrl" text, "fullNote" text) on commit drop;'
+    echo 'copy incoming from stdin;'
+    cat "$STATE_DIR/links.tsv"
+    echo '\.'
+    echo 'update "StateBillText" t set amendment = true, note = i.note, "fullUrl" = i."fullUrl", "fullNote" = i."fullNote" from incoming i where i."billId" = t."billId" and (not t.amendment or t."fullUrl" is distinct from i."fullUrl");'
+    echo 'commit;'
+  } | ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "$remote" || { say "copying text links to the server failed"; return 1; }
+  rm -f "$STATE_DIR/links.tsv"
+  say "copied $links text links to the server"
 }
 
 status=0
