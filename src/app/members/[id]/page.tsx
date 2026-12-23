@@ -3,8 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { BillRows } from "@/components/bill-rows";
-import { VotesTable } from "@/components/votes-table";
-import { billLabel, formatDay, ordinal, roleLabel, seatLabel } from "@/lib/format";
+import { CallButton, type CallOfficeInfo } from "@/components/call-center";
+import { CallRecord } from "@/components/call-record";
+import { VotesTable, type VoteRow } from "@/components/votes-table";
+import { getDistrictOffices, getMemberCallRecord } from "@/lib/call-queries";
+import { represents, voteAbout } from "@/lib/calls";
+import { billLabel, castLabel, formatDay, ordinal, roleLabel, seatLabel } from "@/lib/format";
+import { readDistrict } from "@/lib/location";
 import { getMember } from "@/lib/queries";
 
 const validId = (id: string) => /^[A-Z]\d{6}$/.test(id);
@@ -30,6 +35,26 @@ async function Member({ params }: { params: Promise<{ id: string }> }) {
   if (!data) notFound();
   const { member: m, positions, sponsored, sponsoredCount, cosponsoredCount, cosponsored, committees, congress } = data;
   const votes = positions.map((p) => ({ ...p.vote, positions: [{ memberId: id, cast: p.cast, rawCast: p.rawCast }] }));
+
+  // The call button is for the visitor's own members: the offices answer to the people they represent.
+  const yours = m.inOffice && represents(m, await readDistrict());
+  const numbers: CallOfficeInfo[] = yours
+    ? [
+        ...(m.phone ? [{ kind: "DC" as const, label: "Washington office", phone: m.phone }] : []),
+        ...(await getDistrictOffices([id])).map((o) => ({ kind: "DISTRICT" as const, label: `${o.city} office`, phone: o.phone })),
+      ]
+    : [];
+  const callAbout = (v: VoteRow) => {
+    const about = voteAbout({ question: v.question, measureRef: v.measureRef, bill: v.bill && { label: billLabel(v.bill.type, v.bill.number) } });
+    const p = v.positions?.[0];
+    if (!p) return null;
+    return (
+      <CallButton
+        info={{ memberId: id, memberName: m.fullName, voteId: v.id, about, cast: p.cast, castLabel: castLabel(p.cast, p.rawCast), offices: numbers }}
+        context={about}
+      />
+    );
+  };
 
   return (
     <>
@@ -100,10 +125,20 @@ async function Member({ params }: { params: Promise<{ id: string }> }) {
             <p className="lead">The fifteen most recent roll calls, newest first.</p>
           </div>
           {votes.length ? (
-            <VotesTable votes={votes} columns={[{ id, label: "Position" }]} />
+            <VotesTable
+              votes={votes}
+              columns={[{ id, label: "Position" }]}
+              action={numbers.length ? { label: "Ask why", render: callAbout } : undefined}
+            />
           ) : (
             <p className="note">No roll call votes are on record for this member in the Congresses loaded so far.</p>
           )}
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="container">
+          <Reported id={id} name={m.fullName} />
         </div>
       </section>
 
@@ -170,5 +205,29 @@ async function Member({ params }: { params: Promise<{ id: string }> }) {
         </div>
       </section>
     </>
+  );
+}
+
+async function Reported({ id, name }: { id: string; name: string }) {
+  const { summary, reasons } = await getMemberCallRecord(id);
+  return (
+    <CallRecord
+      summary={summary}
+      whose={`the office of ${name}`}
+      empty="Nobody has reported a call to this office yet."
+      reasons={reasons.map((r) => ({
+        id: r.id,
+        reason: r.reason,
+        reportedAt: r.reportedAt,
+        about: (
+          <>
+            of a call about{" "}
+            <Link href={`/votes/${r.vote.id}`}>
+              {voteAbout({ question: r.vote.question, measureRef: r.vote.measureRef, bill: r.vote.bill && { label: billLabel(r.vote.bill.type, r.vote.bill.number) } })}
+            </Link>
+          </>
+        ),
+      }))}
+    />
   );
 }
