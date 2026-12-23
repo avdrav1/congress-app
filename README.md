@@ -30,7 +30,8 @@ After pulling a change to `prisma/schema.prisma`, run `pnpm db:migrate` and rest
 | `pnpm summarize` | Write plain-English summaries with Claude for bills that were voted on or became law |
 | `pnpm summarize:states` | Write plain-English summaries of state bills that passed a chamber or became law (laws first; `--laws-only` for those alone), through Claude Code signed in with a Claude plan (not the API). Run it on a machine where `claude` is signed in; it stops by itself at the plan's usage limit and resumes on the next run |
 | `pnpm digest:send` | Email last week's digest to confirmed subscribers, with their state legislators' votes when they subscribed from a street address |
-| `pnpm test` | Unit tests (parsers, date maths, lookups, digest) |
+| `pnpm seed:calls` | Add made-up call reports for every sitting member, so the call pages have something to show in development; `--clear` removes them. Refuses to run where `APP_URL` names a public site |
+| `pnpm test` | Unit tests (parsers, date maths, lookups, digest, call reports) |
 | `pnpm typecheck` | TypeScript check |
 | `pnpm dev` | Next.js dev server |
 
@@ -45,6 +46,7 @@ Ingestion flags:
 | Job | Source | Loads |
 |---|---|---|
 | `members` | [unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) | Members and their terms, including people who left since the previous Congress began |
+| `member-offices` | [unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) | Members' offices outside Washington that have a phone number |
 | `committees` | [unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) | Who sits on each full committee today |
 | `bills` | [GovInfo BILLSTATUS bulk data](https://www.govinfo.gov/bulkdata/BILLSTATUS) | Bills, actions, cosponsors, committees, text versions, amendments, CRS summaries |
 | `house-votes` | [House Clerk roll call XML](https://clerk.house.gov/Votes) | House roll calls and each member's position |
@@ -72,7 +74,9 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | Page | What it shows |
 |---|---|
 | `/` | Address or ZIP lookup; then your three members, their latest votes, and bills on the issues you pick |
-| `/members/[id]` | A member's latest votes, committees, and bills sponsored and cosponsored |
+| `/members/[id]` | A member's latest votes, committees, and bills sponsored and cosponsored; for your own members, a button to call about each vote; and what callers report about the office |
+| `/votes/[id]` | One roll call: the question, the result, how your members voted with a button to call each office, and what callers report |
+| `/admin/reports` | What callers wrote, waiting to be approved or rejected. Needs `ADMIN_PASSWORD` |
 | `/bills/[id]` | What a bill does, where it stands, the roll calls on it and how your members voted |
 | `/digest` | One week in Congress for your district and issues; `?week=YYYY-MM-DD` (a Monday) for an earlier week |
 | `/members/[id]/money` | Campaign money, lobbying reports naming their bills, House stock trades and work in Congress, month by month |
@@ -94,7 +98,7 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/state/bills` | Browse and search state bills: `?q=` words in a title or a bill number, `?state=GA` (or `all`), `?step=passed` or `law`, `?kind=all` to include resolutions, `?page=N` |
 | `/state/bills/[id]` | A state bill: how far it got, sponsors, floor votes (and how your own state legislators voted), actions |
 
-The district and the chosen issues are kept in cookies. There are no accounts.
+The district and the chosen issues are kept in cookies, with a random id set the first time a visitor opens a call card (see below). There are no accounts.
 
 ## State legislatures
 
@@ -140,6 +144,30 @@ It logs to `data/state-refresh/refresh.log`. Stop it with `systemctl --user disa
 
 What to know about the data, from Georgia: every roll call lists each legislator's vote, but a vote is tied to a legislator only where Open States matched the printed name (all of 2025–26, 82 to 86% of 2021–24, none of 2017–20, where only surnames are printed). Votes are yes, no or "other", which covers absent, excused and abstaining. More than half of the measures in a session are ceremonial resolutions (`kind` is "resolution"). There are no committee votes and no hearing transcripts.
 
+## Calls to offices
+
+A visitor can call a member's office about a vote from their own phone and then say what happened. The site adds those reports up into a record of how each office responds. It places no calls, records nothing and uses no telephone service.
+
+**How it works**
+
+1. On `/votes/[id]`, and beside each vote on the page of one of the visitor's own members, a "Call about this vote" button opens a card: the vote, how the member voted, and one question, "Why did you vote this way on …?" (or "Why did you not vote on …?"). The card never suggests a position. Opening it creates a pending `CallReport` row whose id is a random token kept in the browser's local storage.
+2. The card lists the Washington office (`Member.phone`) and the district offices (`MemberOffice`, loaded by the `member-offices` job) as `tel:` links. On a phone a tap dials; on a computer the numbers are there to read.
+3. When the visitor comes back to the tab after tapping a number, or opens the site again within seven days, the same dialog asks what happened: spoke to a person, voicemail, busy or no answer, or did not call; whether the office gave a position or reason; and, if so, what it said (500 characters). Each token takes one report. "Not now" puts the question off until the next visit.
+4. The member's page and the vote's page show calls reported, how many a person answered, and how many of those were given a position or reason. Every percentage has its count beside it and is replaced by "Not enough reports yet" until 5 reports stand behind it (`MIN_SAMPLE` in `src/lib/calls.ts`). Voicemail does not count as answered, and "did not call" counts for nothing.
+
+**What is user-reported and what is official.** The vote, the tally and each member's position come from the House Clerk and the Senate, as everywhere else on the site. Everything about calls comes from visitors and is checked by nobody against the call itself. It is shown only inside the tinted, dashed "Reported by visitors · not from the official record" box (`CallRecord` in `src/components/call-record.tsx`), which says so in words. Callers choose themselves, so the figures describe the calls reported and nothing wider.
+
+**Moderation.** What a caller writes is never public until a person approves it. `/admin/reports` lists what is waiting, oldest first, with Approve and Reject; it is behind HTTP basic auth (any user name, the password in `ADMIN_PASSWORD`; with no password set the page answers 404). Reject anything that names a staff member, is abusive, or is not an account of what the office said. The form tells callers not to name anyone, and `stripStaffNames` takes out names written in the common ways ("I spoke with …", "named …", "Ms. …") before the text is stored, but it works from phrasing and misses others, so read for names. The answers to the two multiple-choice questions are counted at once, without review.
+
+**Limits and privacy.**
+
+- One connection or one browser can report 3 calls about one member in a day, and open 10 call cards for one member and 40 in all. The constants are at the top of `src/lib/calls.ts`.
+- To count that, each row holds two hashes: of the connection's IP address and of a random cookie (`device`), each salted with `CALL_HASH_SECRET` and the date. They change every day, so a visitor cannot be followed from one day to the next, and the IP address itself is never stored. Behind another proxy than Caddy, check that the last address in `X-Forwarded-For` is still the visitor's.
+- Whether the caller's saved district is the member's is stored as yes or no (`inDistrict`). The address is never stored, as before; nor are phone numbers, names or the district itself.
+- Staff names are not collected or shown.
+
+`pnpm seed:calls` fills the pages with made-up reports on a development machine. State legislators are not covered yet; `CallReport` can take them with a second pair of nullable columns.
+
 ## Plain-English summaries
 
 `pnpm summarize` sends the latest text of each bill that has had a roll call or become law to Claude and stores a one-sentence headline and a few points. A bill is summarized again only when a newer version of its text is published.
@@ -155,7 +183,7 @@ What to know about the data, from Georgia: every roll call lists each legislator
 The app runs on one small server: the site, Postgres, the downloaded source files and the scheduled jobs together. `deploy/` has what a fresh Ubuntu 24.04 server needs (2 vCPUs, 4 GB of memory and 40 GB of disk is enough).
 
 1. Point the domain's DNS at the server, then on the server, as root: `DOMAIN=example.org bash setup.sh` (copy `deploy/setup.sh` up first, or clone the repo). It installs Node, pnpm, Docker and Caddy, clones the app to `/srv/congress-app` under a `congress` user, writes `.env` with a new database password, starts Postgres, and installs the services and timers.
-2. Fill in the rest of `/srv/congress-app/.env`: `INGEST_USER_AGENT`, `SMTP_URL`, `MAIL_FROM`, and `ANTHROPIC_API_KEY` with `SHOW_PLAIN_SUMMARIES` if summaries are wanted.
+2. Fill in the rest of `/srv/congress-app/.env`: `INGEST_USER_AGENT`, `SMTP_URL`, `MAIL_FROM`, `ADMIN_PASSWORD` for the moderation page, and `ANTHROPIC_API_KEY` with `SHOW_PLAIN_SUMMARIES` if summaries are wanted. On a server set up before calls to offices were added, also set `CALL_HASH_SECRET` to a long random string.
 3. Bring the data over from the machine that loaded it, which is much quicker than loading it again:
    - there: `docker compose exec -T db pg_dump -U congress -Fc congress > congress.dump`, then copy `congress.dump` and `data/raw/` to the server (`rsync -a`);
    - on the server: `docker compose exec -T db pg_restore -U congress -d congress --no-owner < congress.dump`.

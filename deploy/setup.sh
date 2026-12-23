@@ -39,6 +39,7 @@ if [ ! -f "$APP/.env" ]; then
   sed -i \
     -e "s|^DATABASE_URL=.*|DATABASE_URL=\"postgresql://congress:${PASSWORD}@localhost:5433/congress\"|" \
     -e "s|^APP_URL=.*|APP_URL=\"https://${DOMAIN}\"|" \
+    -e "s|^CALL_HASH_SECRET=.*|CALL_HASH_SECRET=\"$(openssl rand -hex 24)\"|" \
     "$APP/.env"
   echo "POSTGRES_PASSWORD=\"${PASSWORD}\"" >> "$APP/.env"
   chmod 600 "$APP/.env"
