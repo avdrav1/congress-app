@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, Source_Serif_4 } from "next/font/google";
 import Link from "next/link";
+import { CallCenter } from "@/components/call-center";
 import "./globals.css";
 
 const display = Bricolage_Grotesque({
@@ -43,7 +44,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </nav>
           </div>
         </header>
-        <main>{children}</main>
+        <main>
+          <CallCenter>{children}</CallCenter>
+        </main>
         <footer className="site-footer" id="sources">
           <div className="container">
             <p className="statement">Every line here comes from the official record.</p>
@@ -92,10 +95,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 <li>
                   <a href="https://open.pluralpolicy.com/">State legislatures, Open States</a>
                 </li>
+                <li>Calls to offices: reported by visitors, and marked wherever shown</li>
               </ul>
             </div>
             <p className="legal label">
-              Not affiliated with Congress or any party. Your address is used once to find your districts and is never stored.
+              Not affiliated with Congress or any party. Your address is used once to find your districts and is never stored. What
+              visitors report about calls to offices is theirs, not the official record, and is marked where it appears.
             </p>
           </div>
         </footer>

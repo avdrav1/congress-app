@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { billLabel, castLabel, formatMoment, votePage } from "@/lib/format";
 import { CastMark, SplitBar, SplitLegend, toneOfCast } from "./vote-marks";
 
@@ -44,11 +45,14 @@ export function VotesTable({
   votes,
   columns,
   hideMeasure,
+  action,
 }: {
   votes: VoteRow[];
   columns?: { id: string; label: string }[];
   /** Leave out the measure line, for a page that is already about that measure. */
   hideMeasure?: boolean;
+  /** A last column with something to do about each roll call. */
+  action?: { label: string; render: (v: VoteRow) => ReactNode };
 }) {
   return (
     <div className="table-wrap">
@@ -69,6 +73,7 @@ export function VotesTable({
                 <th scope="col">Yes and no</th>
               </>
             )}
+            {action && <th scope="col">{action.label}</th>}
           </tr>
         </thead>
         <tbody>
@@ -82,7 +87,9 @@ export function VotesTable({
                 </a>
               </td>
               <td className="what">
-                <span className="question">{v.question}</span>
+                <Link className="question" href={`/votes/${v.id}`}>
+                  {v.question}
+                </Link>
                 {!hideMeasure && <About v={v} />}
               </td>
               {columns ? (
@@ -112,6 +119,7 @@ export function VotesTable({
                   </td>
                 </>
               )}
+              {action && <td className="act">{action.render(v)}</td>}
             </tr>
           ))}
         </tbody>
