@@ -49,7 +49,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </main>
         <footer className="site-footer" id="sources">
           <div className="container">
-            <p className="statement">Every line here comes from the official record.</p>
+            <p className="statement">From the official record, except where it says otherwise.</p>
             <div className="sources">
               <span className="label">Sources</span>
               <ul>
