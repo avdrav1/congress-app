@@ -65,6 +65,8 @@ model Member {
   remarks       Remark[]
   hearings      HearingMember[]
   hearingTurns  HearingTurn[]
+  offices       MemberOffice[]
+  callReports   CallReport[]
 
   @@index([state, chamber, inOffice])
   @@index([state, district, inOffice])
@@ -241,7 +243,8 @@ model Vote {
   sourceUrl      String
   sourceHash     String
 
-  positions VotePosition[]
+  positions   VotePosition[]
+  callReports CallReport[]
 
   @@unique([congressNumber, chamber, session, rollNumber])
   @@index([billId])
@@ -914,4 +917,83 @@ model StateVotePosition {
 
   @@index([voteId])
   @@index([legislatorId])
+}
+
+/// A member's office outside Washington, from the congress-legislators project.
+/// The Washington number is Member.phone. Only offices with a phone are kept.
+model MemberOffice {
+  /// The source's own id, e.g. "A000055-cullman".
+  id       String @id
+  memberId String
+  member   Member @relation(fields: [memberId], references: [bioguideId], onDelete: Cascade)
+  city     String
+  state    String
+  phone    String
+
+  @@index([memberId])
+}
+
+enum CallOffice {
+  DC
+  DISTRICT
+}
+
+enum CallOutcome {
+  SPOKE
+  VOICEMAIL
+  NO_ANSWER
+  DID_NOT_CALL
+}
+
+enum CallPosition {
+  YES
+  NO
+  FOLLOW_UP
+}
+
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// A call a visitor made to a member's office about a vote, and what they say
+/// happened. This is reported by visitors and is not part of the official
+/// record. The row is created when the visitor opens the call card and is
+/// pending until `reportedAt` is set; each row takes one report.
+///
+/// Nothing here identifies the caller: no address, phone number or account.
+/// The two hashes change every day and exist only to limit how many reports
+/// one connection or browser can file.
+///
+/// Federal members only for now. State legislators can be added with a
+/// nullable `stateLegislatorId` and `stateVoteId` beside the two below.
+model CallReport {
+  /// A random token. Whoever holds it may file the one report.
+  id           String            @id
+  memberId     String
+  member       Member            @relation(fields: [memberId], references: [bioguideId], onDelete: Cascade)
+  voteId       String
+  vote         Vote              @relation(fields: [voteId], references: [id], onDelete: Cascade)
+  /// Whether the visitor's saved district is one this member represents.
+  inDistrict   Boolean
+  createdAt    DateTime          @default(now())
+  reportedAt   DateTime?
+  office       CallOffice?
+  outcome      CallOutcome?
+  /// Whether the office gave a position or reason. Set only when a person answered.
+  position     CallPosition?
+  /// What the office said, in the visitor's words. Shown only once approved.
+  reason       String?
+  /// Null when there is no text to review.
+  reasonStatus ModerationStatus?
+  reviewedAt   DateTime?
+  ipHash       String
+  deviceHash   String
+
+  @@index([memberId, reportedAt])
+  @@index([voteId, reportedAt])
+  @@index([ipHash])
+  @@index([deviceHash])
+  @@index([reasonStatus, reportedAt])
 }
