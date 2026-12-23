@@ -3,7 +3,7 @@
  *
  *   pnpm ingest <job> [--congress N] [--reparse] [--offline]
  *
- * Jobs: members, committees, bills, bill-texts, omnibus, house-votes, senate-votes, zip-districts,
+ * Jobs: members, member-offices, committees, bills, bill-texts, omnibus, house-votes, senate-votes, zip-districts,
  * campaign-money, house-trades, floor-remarks, hearings, law-rules, law-spending, all, and all-bill-texts and lobbying, which take hours and are only run by name.
  * `all` runs them in dependency order. The Congress defaults to the one
  * sitting today, so the same command keeps working after a new Congress starts.
@@ -21,6 +21,7 @@ import { floorRemarksJob } from "./jobs/floor-remarks";
 import { hearingsJob } from "./jobs/hearings";
 import { houseTradesJob } from "./jobs/house-trades";
 import { lobbyingJob } from "./jobs/lobbying";
+import { memberOfficesJob } from "./jobs/member-offices";
 import { membersJob } from "./jobs/members";
 import { omnibusJob } from "./jobs/omnibus";
 import type { Job, JobStats } from "./jobs/shared";
@@ -29,6 +30,7 @@ import { zipDistrictsJob } from "./jobs/zip-districts";
 
 const JOBS: Record<string, Job> = {
   members: membersJob,
+  "member-offices": memberOfficesJob,
   committees: committeesJob,
   bills: billsJob,
   "bill-texts": billTextsJob,
@@ -48,7 +50,7 @@ const JOBS: Record<string, Job> = {
   "state-updates": stateUpdatesJob,
 };
 // Bill texts come near the end: thousands of small files that only the omnibus job waits on.
-const ORDER = ["members", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "campaign-money", "house-trades", "floor-remarks", "hearings", "law-rules", "law-spending", "bill-texts", "omnibus"];
+const ORDER = ["members", "member-offices", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "campaign-money", "house-trades", "floor-remarks", "hearings", "law-rules", "law-spending", "bill-texts", "omnibus"];
 
 function usage(): never {
   console.error(`Usage: pnpm ingest <${[...ORDER, "all", "all-bill-texts", "lobbying"].join("|")}> [--congress N] [--reparse] [--offline]`);
