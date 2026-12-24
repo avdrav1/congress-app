@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import { readClaudeCodeEvents } from "../src/lib/claude-code";
+import { ISSUES } from "../src/lib/issues";
+import {
+  coverage, median, MIN_RECENT_BILLS, MIN_STATE_BILLS, OTHER, percentWords, portion, readTopics, STATE_TOPICS, stateRows, stateTopic, timesWords,
+  TITLE_MAX, TOPIC_SCHEMA, topicPrompt, topicRows, topicSystemPrompt, type TopicCell,
+} from "../src/lib/state-topics";
+
+const cell = (state: string, topic: string | null, filed: number, more: Partial<TopicCell> = {}): TopicCell => ({ state, topic, filed, recent: 0, passed: 0, law: 0, ...more });
+
+describe("the state topic list", () => {
+  it("is the issues visitors follow plus one place for the rest, each described for the model", () => {
+    expect(STATE_TOPICS.map((t) => t.slug)).toEqual([...ISSUES.map((i) => i.slug), OTHER]);
+    for (const t of STATE_TOPICS) expect(t.covers.length, t.slug).toBeGreaterThan(10);
+    expect(stateTopic("health")?.label).toBe("Health");
+    expect(stateTopic("nonsense")).toBeNull();
+    expect(stateTopic(null)).toBeNull();
+  });
+
+  it("names every topic in the instructions and in the answer form, and takes no side", () => {
+    const system = topicSystemPrompt();
+    for (const t of STATE_TOPICS) expect(system).toContain(`- ${t.slug}: `);
+    expect(JSON.parse(TOPIC_SCHEMA).properties.labels.items.properties.topic.enum).toEqual(STATE_TOPICS.map((t) => t.slug));
+    expect(system).toMatch(/never says whether the bill is good or bad/);
+  });
+});
+
+describe("asking for topics", () => {
+  it("numbers the bills from 1, one to a line, with long titles cut", () => {
+    const prompt = topicPrompt([
+      { state: "GA", title: "Motor vehicles;\n  school zone cameras" },
+      { state: "TX", title: "x".repeat(TITLE_MAX + 50) },
+    ]);
+    const lines = prompt.split("\n").filter((l) => /^\d+\. /.test(l));
+    expect(lines[0]).toBe("1. [GA] Motor vehicles; school zone cameras");
+    expect(lines[1]).toBe(`2. [TX] ${"x".repeat(TITLE_MAX)}`);
+    expect(prompt).toMatch(/^Sort these 2 bills\./);
+  });
+
+  it("keeps answers that name a bill in the list and a topic on the list", () => {
+    const got = readTopics({ labels: [{ n: 1, topic: "health" }, { n: 3, topic: "taxes" }, { n: 4, topic: "taxes" }, { n: 0, topic: "taxes" }, { n: 2, topic: "sports" }, { n: 1.5, topic: "crime" }, null] }, 3);
+    expect([...got]).toEqual([[0, "health"], [2, "taxes"]]);
+  });
+
+  it("drops a bill answered twice with different topics, and keeps one answered twice the same", () => {
+    const got = readTopics({ labels: [{ n: 1, topic: "health" }, { n: 1, topic: "crime" }, { n: 2, topic: "jobs" }, { n: 2, topic: "jobs" }] }, 2);
+    expect([...got]).toEqual([[1, "jobs"]]);
+  });
+
+  it("gives nothing for an answer in the wrong form", () => {
+    expect(readTopics(undefined, 5).size).toBe(0);
+    expect(readTopics({ labels: "health" }, 5).size).toBe(0);
+  });
+
+  it("reads the answer out of what Claude Code prints", () => {
+    const line = (o: object) => JSON.stringify(o);
+    const ok = readClaudeCodeEvents(line({ type: "result", subtype: "success", is_error: false, structured_output: { labels: [{ n: 1, topic: "housing" }] }, usage: { input_tokens: 10, output_tokens: 4 } }));
+    expect(ok.error).toBeNull();
+    expect([...readTopics(ok.output, 1)]).toEqual([[0, "housing"]]);
+    const limited = readClaudeCodeEvents(line({ type: "result", subtype: "success", is_error: true, api_error_status: 429, result: "You have hit your usage limit" }));
+    expect(limited.limit).toBe(true);
+    expect(limited.output).toBeUndefined();
+  });
+});
+
+describe("counting topics", () => {
+  it("finds the middle value", () => {
+    expect(median([])).toBeNull();
+    expect(median([3, 1, 2])).toBe(2);
+    expect(median([4, 1, 2, 3])).toBe(2.5);
+  });
+
+  it("gives no share below the minimum, and none of nothing", () => {
+    expect(portion(5, 49, 50)).toBeNull();
+    expect(portion(5, 50, 50)).toBe(0.1);
+    expect(portion(0, 0, 0)).toBeNull();
+  });
+
+  it("writes percentages without false precision", () => {
+    expect(percentWords(0)).toBe("0%");
+    expect(percentWords(0.0004)).toBe("under 0.1%");
+    expect(percentWords(0.0345)).toBe("3.5%");
+    expect(percentWords(0.07)).toBe("7%");
+    expect(percentWords(0.234)).toBe("23%");
+  });
+
+  it("puts a ratio to the middle state in words", () => {
+    expect(timesWords(1.1)).toBe("about the usual share");
+    expect(timesWords(0.8)).toBe("about the usual share");
+    expect(timesWords(2.26)).toBe("2.3 times the usual share");
+    expect(timesWords(0.42)).toBe("0.4 times the usual share");
+    expect(timesWords(0.01)).toBe("far below the usual share");
+  });
+
+  it("counts a state only once nearly all of its bills are sorted", () => {
+    const c = coverage([cell("GA", "health", 90), cell("GA", null, 10), cell("TX", "health", 80), cell("TX", null, 20), cell("AL", null, 40)]);
+    expect(c).toEqual({ bills: 240, sorted: 170, counted: ["GA"], waiting: ["AL", "TX"] });
+  });
+
+  it("totals each topic over the counted states only, most bills first and the catch-all last", () => {
+    const cells = [
+      cell("GA", "health", 60, { recent: 30, passed: 10, law: 4 }),
+      cell("GA", "taxes", 40, { recent: 20, passed: 5, law: 1 }),
+      cell("GA", OTHER, 100, { recent: 50 }),
+      cell("NY", "taxes", 300, { recent: 100, passed: 20, law: 2 }),
+      cell("TX", "health", 500),
+      cell("TX", null, 500),
+    ];
+    const { rows, sorted, recent, coverage: c } = topicRows(cells);
+    expect(c.counted).toEqual(["GA", "NY"]);
+    expect(sorted).toBe(500);
+    expect(recent).toBe(200);
+    expect(rows.slice(0, 2).map((r) => [r.topic.slug, r.filed, r.states, r.passed, r.law, r.recent])).toEqual([
+      ["taxes", 340, 2, 25, 3, 120],
+      ["health", 60, 1, 10, 4, 30],
+    ]);
+    expect(rows[0].share).toBeCloseTo(0.68);
+    expect(rows[0].recentShare).toBeCloseTo(0.6);
+    expect(rows.at(-1)?.topic.slug).toBe(OTHER);
+    expect(rows.at(-1)?.filed).toBe(100);
+    expect(rows.find((r) => r.topic.slug === "housing")).toMatchObject({ filed: 0, states: 0, share: 0 });
+  });
+
+  it("gives no share of recent bills when few were introduced", () => {
+    const { rows } = topicRows([cell("GA", "health", 200, { recent: MIN_RECENT_BILLS - 1 })]);
+    expect(rows[0].recentShare).toBeNull();
+    expect(rows[0].share).toBe(1);
+  });
+
+  it("compares each state's share with the middle state's", () => {
+    const cells = [
+      cell("GA", "health", 10), cell("GA", "taxes", 90),
+      cell("NY", "health", 40), cell("NY", "taxes", 160),
+      cell("TX", "health", 60), cell("TX", "taxes", 140),
+      cell("WY", "health", 3), cell("WY", "taxes", MIN_STATE_BILLS - 4),
+      cell("OH", "taxes", 100),
+      cell("FL", "health", 900), cell("FL", null, 900),
+    ];
+    const { rows, middle, total } = stateRows(cells, "health");
+    // Shares: TX 0.3, NY 0.2, GA 0.1, OH 0; Wyoming has too few bills and Florida is not sorted far enough.
+    expect(middle).toBeCloseTo(0.15);
+    expect(rows.map((r) => r.state)).toEqual(["TX", "NY", "GA", "OH", "WY"]);
+    expect(rows[0]).toMatchObject({ filed: 60, all: 200, share: 0.3 });
+    expect(rows[0].times).toBeCloseTo(2);
+    expect(rows[3]).toMatchObject({ state: "OH", filed: 0, share: 0, times: 0 });
+    expect(rows[4]).toMatchObject({ state: "WY", filed: 3, share: null, times: null });
+    expect(total?.filed).toBe(113);
+  });
+
+  it("works out no ratio when the middle state has none", () => {
+    const { rows, middle } = stateRows([cell("GA", "taxes", 100), cell("NY", "taxes", 100), cell("TX", "health", 60), cell("TX", "taxes", 40)], "health");
+    expect(middle).toBe(0);
+    expect(rows[0]).toMatchObject({ state: "TX", times: null });
+  });
+});

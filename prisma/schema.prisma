@@ -893,6 +893,18 @@ model StateBillSummary {
   createdAt DateTime  @default(now())
 }
 
+/// The topic a state bill was sorted into by a language model, from its title. Kept apart from the bill so a reload does not lose it.
+model StateBillTopic {
+  billId     String   @id
+  /// A slug from the state topic list, e.g. "health"; "other" where none fits.
+  topic      String
+  model      String
+  /// Length of the title that was read; a bill is sorted again when its title changes.
+  titleChars Int
+  createdAt  DateTime @default(now())
+
+  @@index([topic])
+}
 model StateVote {
   /// Open States' id for the vote, e.g. "ocd-vote/3735…".
   id        String       @id

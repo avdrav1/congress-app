@@ -1,0 +1,278 @@
+/**
+ * Topics for state bills. States label their bills in tens of thousands of
+ * different ways, or not at all, so a language model sorts each bill into one
+ * short list from its title. The list is the one visitors follow for Congress,
+ * plus a place for what fits none. The counting below is what the topic pages show.
+ */
+import { ISSUES } from "./issues";
+
+export const STATE_TOPIC_MODEL = process.env.STATE_TOPIC_MODEL || "claude-haiku-5-5";
+export const OTHER = "other";
+/** Kinds of measure that are sorted. Resolutions, appointments and memorials are left out: most change no law. */
+export const TOPIC_KINDS = ["bill", "proposed bill", "constitutional amendment"];
+/** Titles longer than this are cut before they are sent; the subject is in the opening words. */
+export const TITLE_MAX = 400;
+
+/** What each topic takes in, written for the model. Keyed by the issue's slug. */
+const COVERS: Record<string, string> = {
+  "civil-rights": "discrimination, free speech, religious liberty, privacy from government, rights of people with disabilities",
+  crime: "crimes and penalties, police, courts and judges, civil lawsuits, prisons, probation, firearms",
+  disasters: "disaster preparation and relief, emergency powers, fire and rescue services",
+  economy: "the state budget and general appropriations, banking, insurance other than health insurance, business rules, consumer protection, licensed trades and professions outside health care, alcohol, cannabis sales, gambling",
+  education: "schools, teachers, colleges and universities, student aid, libraries",
+  environment: "pollution, wildlife, hunting and fishing, parks and public land, water, energy, electric and gas utilities",
+  families: "child welfare, child custody and support, marriage and divorce, adoption, child care, public assistance, services for older people",
+  farming: "farms, livestock, crops, food safety, pesticides",
+  foreign: "other countries, trade across borders, foreign ownership of land or businesses",
+  government: "elections and voting, campaign finance, the legislature, state agencies and boards, public records and meetings, ethics, how cities and counties are run in general",
+  health: "health care, hospitals, doctors, nurses and the other health professions and their licensing boards, health insurance, Medicaid, public health, medicines and drugs, mental health, abortion",
+  housing: "housing, landlords and tenants, zoning and land use, homelessness, real estate sales",
+  immigration: "immigrants, immigration enforcement, citizenship status",
+  jobs: "wages, workplace safety, unions, workers' compensation, unemployment insurance, public employees' pay and pensions",
+  military: "the National Guard, veterans, military families, homeland security",
+  native: "tribes, tribal land and tribal governments",
+  technology: "the internet, personal data held by companies, artificial intelligence, telephone and broadband service, scientific research",
+  taxes: "income, sales, property and other taxes, tax credits and exemptions",
+  transportation: "roads and bridges, vehicles, drivers' licenses, traffic rules, transit, railroads, airports, ports",
+};
+const OTHER_COVERS =
+  "a measure about one named city, county or local district only, whatever its subject; naming a road or building; a state symbol, holiday or commemoration; a purely technical correction of the code; or a title too vague to tell what the bill does";
+
+export interface StateTopic {
+  slug: string;
+  label: string;
+  covers: string;
+}
+
+export const STATE_TOPICS: StateTopic[] = [
+  ...ISSUES.map((i) => ({ slug: i.slug, label: i.label, covers: COVERS[i.slug] ?? "" })),
+  { slug: OTHER, label: "Local and other", covers: OTHER_COVERS },
+];
+const BY_SLUG = new Map(STATE_TOPICS.map((t) => [t.slug, t]));
+
+export function stateTopic(slug: string | null | undefined): StateTopic | null {
+  return (slug && BY_SLUG.get(slug)) || null;
+}
+
+/* ---------- Asking the model ---------- */
+
+export function topicSystemPrompt(): string {
+  return `You sort bills from state legislatures in the United States into topics for a public, non-partisan website. You are given a numbered list. Each line has the state and the bill's title exactly as the legislature wrote it.
+
+Give every bill exactly one topic from this list, the one its main purpose falls under:
+
+${STATE_TOPICS.map((t) => `- ${t.slug}: ${t.covers}`).join("\n")}
+
+Rules:
+- Judge by what the bill does, not by which agency carries it out and not by where in the code it sits.
+- A bill that pays for one purpose takes that purpose's topic. A general budget or appropriations bill is "economy".
+- A tax change is "taxes" even when it is meant to help a particular group or industry.
+- A crime or penalty is "crime" unless the title makes plain that the bill is mainly about something else.
+- A bill that applies to one named city, county or local district is "${OTHER}" whatever it is about, because it is not a statewide measure. A bill about a kind of place ("counties", "cities over 100,000") is statewide and takes its subject's topic.
+- Do not guess. When a title says nothing about the subject ("An act relating to state government", "Technical corrections"), answer "${OTHER}".
+- The topic says what a bill is about. It never says whether the bill is good or bad, and the wording of a title must not sway you.
+
+Answer for every number, once each, with the topic's name exactly as written before the colon.`;
+}
+
+export const TOPIC_SCHEMA = JSON.stringify({
+  type: "object",
+  properties: {
+    labels: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { n: { type: "integer", description: "The bill's number in the list." }, topic: { type: "string", enum: STATE_TOPICS.map((t) => t.slug) } },
+        required: ["n", "topic"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["labels"],
+  additionalProperties: false,
+});
+
+/** The numbered list sent to the model. Line breaks inside a title are closed up so one bill stays on one line. */
+export function topicPrompt(bills: { state: string; title: string }[]): string {
+  const lines = bills.map((b, i) => `${i + 1}. [${b.state}] ${b.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX)}`);
+  return `Sort these ${bills.length} bills.\n\n${lines.join("\n")}`;
+}
+
+/**
+ * Reads the model's answer for a list of `count` bills: position in the list
+ * (from 0) to topic. A number outside the list, a topic not on the list, or a
+ * number answered twice with different topics is dropped, and that bill is
+ * simply asked about again on a later run.
+ */
+export function readTopics(output: unknown, count: number): Map<number, string> {
+  const found = new Map<number, string>();
+  const clashed = new Set<number>();
+  const labels = (output as { labels?: unknown } | null | undefined)?.labels;
+  if (!Array.isArray(labels)) return found;
+  for (const item of labels) {
+    const { n, topic } = (item ?? {}) as { n?: unknown; topic?: unknown };
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > count) continue;
+    if (typeof topic !== "string" || !BY_SLUG.has(topic)) continue;
+    const at = n - 1;
+    if (found.has(at) && found.get(at) !== topic) clashed.add(at);
+    found.set(at, topic);
+  }
+  for (const at of clashed) found.delete(at);
+  return found;
+}
+
+/* ---------- Counting ---------- */
+
+/** A state is counted once this share of its bills is sorted, so a half-sorted state does not skew a comparison. */
+export const SORTED_ENOUGH = 0.9;
+/** No share is worked out for a state with fewer sorted bills than this. */
+export const MIN_STATE_BILLS = 50;
+/** Nor a share of recent bills from fewer than this. */
+export const MIN_RECENT_BILLS = 100;
+export const RECENT_DAYS = 30;
+
+/** Bills in current sessions in one state on one topic; topic null means not sorted yet. */
+export interface TopicCell {
+  state: string;
+  topic: string | null;
+  filed: number;
+  /** Of those, introduced in the last RECENT_DAYS days. */
+  recent: number;
+  /** Passed at least one chamber, including those that went on to become law. */
+  passed: number;
+  law: number;
+}
+
+export interface Coverage {
+  /** Bills of the kinds that are sorted. */
+  bills: number;
+  sorted: number;
+  /** States sorted far enough to be counted, in alphabetical order. */
+  counted: string[];
+  /** States with bills in a current session that are not counted yet. */
+  waiting: string[];
+}
+
+export function coverage(cells: TopicCell[]): Coverage {
+  const by = new Map<string, { bills: number; sorted: number }>();
+  for (const c of cells) {
+    const s = by.get(c.state) ?? { bills: 0, sorted: 0 };
+    s.bills += c.filed;
+    if (c.topic) s.sorted += c.filed;
+    by.set(c.state, s);
+  }
+  const counted: string[] = [];
+  const waiting: string[] = [];
+  let bills = 0;
+  let sorted = 0;
+  for (const [state, s] of [...by].sort(([a], [b]) => a.localeCompare(b))) {
+    bills += s.bills;
+    sorted += s.sorted;
+    (s.bills > 0 && s.sorted / s.bills >= SORTED_ENOUGH ? counted : waiting).push(state);
+  }
+  return { bills, sorted, counted, waiting };
+}
+
+/** The middle value; the mean of the middle two for an even count; null for none. */
+export function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const v = [...values].sort((a, b) => a - b);
+  const mid = v.length >> 1;
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+}
+
+/** A share as a fraction, or null when there are too few to say. */
+export function portion(part: number, whole: number, min: number): number | null {
+  return whole >= min && whole > 0 ? part / whole : null;
+}
+
+/** "12%", "0.4%", "under 0.1%"; an em dash is the caller's business. */
+export function percentWords(p: number): string {
+  const x = p * 100;
+  if (x === 0) return "0%";
+  if (x < 0.1) return "under 0.1%";
+  return x < 10 ? `${(Math.round(x * 10) / 10).toString()}%` : `${Math.round(x)}%`;
+}
+
+export interface TopicRow {
+  topic: StateTopic;
+  filed: number;
+  /** Share of all sorted bills in the counted states. */
+  share: number | null;
+  /** Counted states with at least one bill on the topic. */
+  states: number;
+  passed: number;
+  law: number;
+  recent: number;
+  /** Share of the bills introduced in the last RECENT_DAYS days; null when too few were introduced to say. */
+  recentShare: number | null;
+}
+
+/** One row per topic over the counted states, the most bills first; "other" always last. */
+export function topicRows(cells: TopicCell[]): { rows: TopicRow[]; sorted: number; recent: number; coverage: Coverage } {
+  const cover = coverage(cells);
+  const counted = new Set(cover.counted);
+  const mine = cells.filter((c) => c.topic && counted.has(c.state));
+  const sorted = mine.reduce((n, c) => n + c.filed, 0);
+  const recent = mine.reduce((n, c) => n + c.recent, 0);
+  const rows = STATE_TOPICS.map((topic) => {
+    const of = mine.filter((c) => c.topic === topic.slug);
+    const sum = (f: (c: TopicCell) => number) => of.reduce((n, c) => n + f(c), 0);
+    const filed = sum((c) => c.filed);
+    const lately = sum((c) => c.recent);
+    return {
+      topic,
+      filed,
+      share: portion(filed, sorted, MIN_STATE_BILLS),
+      states: of.filter((c) => c.filed > 0).length,
+      passed: sum((c) => c.passed),
+      law: sum((c) => c.law),
+      recent: lately,
+      recentShare: portion(lately, recent, MIN_RECENT_BILLS),
+    };
+  }).sort((a, b) => Number(a.topic.slug === OTHER) - Number(b.topic.slug === OTHER) || b.filed - a.filed || a.topic.label.localeCompare(b.topic.label));
+  return { rows, sorted, recent, coverage: cover };
+}
+
+export interface StateRow {
+  state: string;
+  filed: number;
+  /** Sorted bills in the state on any topic. */
+  all: number;
+  /** This topic's share of the state's sorted bills; null when the state has too few. */
+  share: number | null;
+  /** That share over the middle state's: 2 means twice the usual. Null when either is missing or the middle is zero. */
+  times: number | null;
+  passed: number;
+  law: number;
+}
+
+/** One row per counted state for a topic, the largest share first, then the states with too few bills for a share. */
+export function stateRows(cells: TopicCell[], slug: string): { rows: StateRow[]; middle: number | null; total: TopicRow | null; coverage: Coverage } {
+  const all = topicRows(cells);
+  const counted = new Set(all.coverage.counted);
+  const totals = new Map<string, number>();
+  const here = new Map<string, TopicCell>();
+  for (const c of cells) {
+    if (!c.topic || !counted.has(c.state)) continue;
+    totals.set(c.state, (totals.get(c.state) ?? 0) + c.filed);
+    if (c.topic === slug) here.set(c.state, c);
+  }
+  const plain = [...totals].map(([state, n]) => {
+    const c = here.get(state);
+    const filed = c?.filed ?? 0;
+    return { state, filed, all: n, share: portion(filed, n, MIN_STATE_BILLS), passed: c?.passed ?? 0, law: c?.law ?? 0 };
+  });
+  const middle = median(plain.map((r) => r.share).filter((s): s is number => s !== null));
+  const rows = plain
+    .map((r) => ({ ...r, times: r.share !== null && middle ? r.share / middle : null }))
+    .sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || b.filed - a.filed || a.state.localeCompare(b.state));
+  return { rows, middle, total: all.rows.find((r) => r.topic.slug === slug) ?? null, coverage: all.coverage };
+}
+
+/** A ratio to the middle state in words: "about the usual share", "2.3 times the usual share", "0.4 times the usual share". */
+export function timesWords(times: number): string {
+  if (times >= 0.8 && times <= 1.25) return "about the usual share";
+  if (times < 0.05) return "far below the usual share";
+  return `${(Math.round(times * 10) / 10).toString()} times the usual share`;
+}

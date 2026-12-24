@@ -7,7 +7,9 @@
 #      is the only source of the words of new bills.
 #   2. Summarize bills that passed a chamber or became law and have text but
 #      no summary yet, through Claude Code.
-#   3. Copy the summaries to the server.
+#   3. Sort bills in current sessions that have no topic yet into topics from
+#      their titles, also through Claude Code.
+#   4. Copy the summaries and topics to the server.
 #
 # Safe to run at any time and as often as you like: each step does only what
 # is outstanding, and a second copy of the script exits at once.
@@ -16,7 +18,8 @@
 #   STATE_REFRESH_STOP_AT   stop summarizing at this share of a plan limit (default 0.7)
 #   STATE_REFRESH_LIMIT     most summaries in one run (default 1500)
 #   STATE_REFRESH_SERVER    ssh address to copy summaries to; empty to skip (default root@64.227.83.37)
-#   STATE_REFRESH_SKIP      steps to leave out, of: download summarize copy
+#   STATE_REFRESH_TOPICS    most bills sorted into topics in one run (default 20000)
+#   STATE_REFRESH_SKIP      steps to leave out, of: download summarize topics copy
 set -u
 APP="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$APP" || exit 1
@@ -24,6 +27,7 @@ export PATH="$HOME/.local/state/omarchy/agent-accounts/bin:$HOME/.local/share/mi
 
 STOP_AT="${STATE_REFRESH_STOP_AT:-0.7}"
 LIMIT="${STATE_REFRESH_LIMIT:-1500}"
+TOPICS="${STATE_REFRESH_TOPICS:-20000}"
 SERVER="${STATE_REFRESH_SERVER-root@64.227.83.37}"
 SKIP=" ${STATE_REFRESH_SKIP:-} "
 STATE_DIR="$APP/data/state-refresh"
@@ -85,7 +89,14 @@ summarize() {
   pnpm -s summarize:states --year "$year" --limit "$LIMIT" --concurrency 3 --stop-at "$STOP_AT" 2>&1 | grep -vE "^  [0-9]+ written"
 }
 
-# --- 3. Copy to the server -----------------------------------------------------
+# --- 3. Topics ---------------------------------------------------------------
+topics() {
+  if pgrep -f "scripts/topics-states.ts" > /dev/null; then say "a topic run is already going; leaving it to finish"; return 0; fi
+  say "sorting bills in current sessions without a topic (at most $TOPICS, stopping at $STOP_AT of a plan limit)"
+  pnpm -s topics:states --limit "$TOPICS" --stop-at "$STOP_AT" 2>&1 | grep -vE "^  [0-9]+ sorted"
+}
+
+# --- 4. Copy to the server -----------------------------------------------------
 copy() {
   [ -n "$SERVER" ] || { say "no server set; not copying"; return 0; }
   remote="docker exec -i congress-app-db-1 psql -q -U congress -d congress -v ON_ERROR_STOP=1"
@@ -106,6 +117,7 @@ copy() {
     echo 'commit;'
   } | ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "$remote" || { say "copying to the server failed"; return 1; }
   copy_links || return 1
+  copy_topics || return 1
   rm -f "$STATE_DIR/summaries.tsv"
   say "copied $rows summaries to the server"
 }
@@ -129,8 +141,28 @@ copy_links() {
   say "copied $links text links to the server"
 }
 
+# The topic each bill in a current session was sorted into.
+copy_topics() {
+  has="$(ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "$remote -At -c \"select to_regclass('\\\"StateBillTopic\\\"') is not null\"" 2>/dev/null)"
+  [ "$has" = "t" ] || { say "the server has no topic table yet (release the app first); not copying topics"; return 0; }
+  $DB psql -U congress -d congress -c 'copy (select "billId", topic, model, "titleChars", "createdAt" from "StateBillTopic") to stdout' > "$STATE_DIR/topics.tsv" || return 1
+  sorted="$(wc -l < "$STATE_DIR/topics.tsv")"
+  {
+    echo 'begin;'
+    echo 'create temp table incoming (like "StateBillTopic") on commit drop;'
+    echo 'copy incoming ("billId", topic, model, "titleChars", "createdAt") from stdin;'
+    cat "$STATE_DIR/topics.tsv"
+    echo '\.'
+    echo 'insert into "StateBillTopic" select * from incoming on conflict ("billId") do update set topic = excluded.topic, model = excluded.model, "titleChars" = excluded."titleChars", "createdAt" = excluded."createdAt" where "StateBillTopic"."createdAt" < excluded."createdAt";'
+    echo 'commit;'
+  } | ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "$remote" || { say "copying topics to the server failed"; return 1; }
+  rm -f "$STATE_DIR/topics.tsv"
+  say "copied $sorted topics to the server"
+}
+
 status=0
 skipped download || reload || status=1
 skipped summarize || summarize || status=1
+skipped topics || topics || status=1
 skipped copy || copy || status=1
 exit $status

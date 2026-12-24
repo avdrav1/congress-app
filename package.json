@@ -14,6 +14,7 @@
     "summarize": "tsx src/scripts/summarize.ts",
     "summarize:states": "tsx src/scripts/summarize-states.ts",
     "texts:states": "tsx src/scripts/fetch-state-texts.ts",
+    "topics:states": "tsx src/scripts/topics-states.ts",
     "digest:send": "tsx src/scripts/send-digest.ts",
     "seed:calls": "tsx src/scripts/seed-calls.ts",
     "db:up": "docker compose up -d",
