@@ -37,7 +37,8 @@ export function TopicGrid({ grid, highlight }: { grid: Grid; highlight?: string 
           </li>
         </ul>
       </figcaption>
-      <div className="table-wrap">
+      {/* No scrolling wrapper: the table always fits its column, and a wrapper would stop the headings from sticking to the top of the window. */}
+      <div className="grid__wrap">
         <table className="grid__table">
           <caption className="grid__caption">Each legislature&rsquo;s share of bills on each topic, beside the middle state&rsquo;s share</caption>
           <thead>
