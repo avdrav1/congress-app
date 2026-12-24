@@ -103,7 +103,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </div>
             <p className="legal label">
               Not affiliated with Congress or any party. Your address is used once to find your districts and is never stored. What
-              visitors report about calls to offices is theirs, not the official record, and is marked where it appears.
+              visitors report about calls to offices is theirs, not the official record, and is marked where it appears.{" "}
+              <Link href="/status">When each source was last fetched</Link>
             </p>
           </div>
         </footer>

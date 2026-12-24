@@ -14,7 +14,8 @@ APP=/srv/congress-app
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl git ufw caddy docker.io docker-compose-v2
+# poppler-utils has pdftotext, which the House stock trades load reads the filings with.
+apt-get install -y ca-certificates curl git ufw caddy docker.io docker-compose-v2 poppler-utils
 curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
 apt-get install -y nodejs
 npm install -g pnpm@11

@@ -11,6 +11,7 @@
 import "dotenv/config";
 import { currentCongress } from "../lib/congress";
 import { db } from "../lib/db";
+import { blocker, DAILY_ORDER } from "../lib/pipelines";
 import { lawRulesJob, lawSpendingJob } from "./jobs/after-law";
 import { stateJob, stateUpdatesJob } from "./jobs/states";
 import { allBillTextsJob, billTextsJob } from "./jobs/bill-texts";
@@ -50,7 +51,8 @@ const JOBS: Record<string, Job> = {
   "state-updates": stateUpdatesJob,
 };
 // Bill texts come near the end: thousands of small files that only the omnibus job waits on.
-const ORDER = ["members", "member-offices", "committees", "bills", "house-votes", "senate-votes", "zip-districts", "campaign-money", "house-trades", "floor-remarks", "hearings", "law-rules", "law-spending", "bill-texts", "omnibus"];
+// The list is in src/lib/pipelines.ts, where the status page reads it too.
+const ORDER = DAILY_ORDER;
 
 function usage(): never {
   console.error(`Usage: pnpm ingest <${[...ORDER, "all", "all-bill-texts", "lobbying"].join("|")}> [--congress N] [--reparse] [--offline]`);
@@ -80,8 +82,14 @@ async function main() {
     log: (m: string) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`),
   };
 
-  let failed = false;
+  // One failure does not end the run: only the loads that build on the failed one are skipped, and the rest carry on.
+  const failed = new Set<string>();
   for (const jobName of name === "all" ? ORDER : [name]) {
+    const waitingOn = blocker(jobName, failed);
+    if (waitingOn) {
+      opts.log(`${jobName}: skipped, because ${waitingOn} failed`);
+      continue;
+    }
     const run = await db.ingestRun.create({ data: { job: jobName, congress } });
     opts.log(`${jobName}: starting (Congress ${congress})`);
     try {
@@ -93,16 +101,15 @@ async function main() {
       await db.ingestRun.update({ where: { id: run.id }, data: { finishedAt: new Date(), ok: true, stats } });
       opts.log(`${jobName}: done ${JSON.stringify(stats)}`);
     } catch (err) {
-      failed = true;
+      failed.add(jobName);
       const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
       await db.ingestRun.update({ where: { id: run.id }, data: { finishedAt: new Date(), ok: false, error: message } });
       console.error(`${jobName}: FAILED\n${message}`);
-      // Later jobs depend on earlier ones, so stop here.
-      break;
     }
   }
   await db.$disconnect();
-  process.exit(failed ? 1 : 0);
+  if (failed.size) console.error(`Failed: ${[...failed].join(", ")}`);
+  process.exit(failed.size ? 1 : 0);
 }
 
 main();

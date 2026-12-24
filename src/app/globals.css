@@ -413,6 +413,21 @@ td.act { width: 1%; white-space: nowrap; }
 /* A tick to compare a bar with: it stands a little taller than the bar and keeps a paper edge, so it shows on any shade. */
 .stepbars__mark { position: absolute; inset-block: -4px; width: 2px; margin-left: -1px; background: var(--color-ink); box-shadow: 0 0 0 1px var(--color-paper); }
 .stepbars__markkey { display: inline-block; width: 2px; height: 1rem; margin-inline: 0.4375rem; background: var(--color-ink); flex: none; }
+/* The data status page. A mark is a word with a sign before it, so it never rests on colour. */
+.status__caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.status__feeds { display: block; margin-top: var(--space-2xs); }
+.status__mark { font-family: var(--font-display); font-weight: 500; font-variation-settings: "opsz" 12; white-space: nowrap; color: var(--color-ink); }
+.status__mark::before { content: "✓"; display: inline-block; width: 1.25em; font-weight: 800; color: var(--color-success); }
+.status__mark--failing, .status__mark--held, .status__mark--late { font-weight: 800; }
+.status__mark--failing::before { content: "✕"; color: var(--color-error); }
+.status__mark--held::before, .status__mark--late::before { content: "!"; color: var(--color-error); }
+.status__mark--running::before { content: "…"; color: var(--color-muted); }
+.status__mark--never::before, .status__mark--hand::before { content: "–"; color: var(--color-muted); }
+.status td time { color: var(--color-ink); font-family: var(--font-display); font-weight: 500; font-variation-settings: "opsz" 12; }
+.status td .meta { white-space: nowrap; }
+.status__note { color: var(--color-ink-2); max-width: 44ch; overflow-wrap: anywhere; }
+.site-footer .legal a { color: inherit; }
+
 /* The state-by-topic grid. Purple for less than the usual share and green for more, either side of a neutral middle: neither is a party colour. */
 :root { --grid-0: #6b3a8c; --grid-1: #c2a5cf; --grid-2: var(--color-paper-3); --grid-3: var(--map-1); --grid-4: var(--map-3); }
 .grid { margin: 0; }
