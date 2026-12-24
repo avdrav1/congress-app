@@ -413,8 +413,38 @@ td.act { width: 1%; white-space: nowrap; }
 /* A tick to compare a bar with: it stands a little taller than the bar and keeps a paper edge, so it shows on any shade. */
 .stepbars__mark { position: absolute; inset-block: -4px; width: 2px; margin-left: -1px; background: var(--color-ink); box-shadow: 0 0 0 1px var(--color-paper); }
 .stepbars__markkey { display: inline-block; width: 2px; height: 1rem; margin-inline: 0.4375rem; background: var(--color-ink); flex: none; }
-.statelist { list-style: none; margin: 0; padding: 0; columns: 4 11rem; column-gap: var(--gap-columns); }
-.statelist li { padding-block: var(--space-2xs); break-inside: avoid; }
+/* The state-by-topic grid. Purple for less than the usual share and green for more, either side of a neutral middle: neither is a party colour. */
+:root { --grid-0: #6b3a8c; --grid-1: #c2a5cf; --grid-2: var(--color-paper-3); --grid-3: var(--map-1); --grid-4: var(--map-3); }
+.grid { margin: 0; }
+.grid .table-wrap { margin-top: var(--space-lg); }
+.grid__table { border-collapse: separate; border-spacing: 2px; width: 100%; table-layout: fixed; }
+.grid__caption, .grid__words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.grid__table th, .grid__table td { padding: 0; border: 0; }
+.grid__table thead th { vertical-align: bottom; text-align: left; font-weight: 500; }
+.grid__corner { width: 11rem; color: var(--color-muted); padding-bottom: var(--space-xs); }
+.grid__topic a { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; padding-top: var(--space-xs); color: var(--color-ink); line-height: 1.1; }
+.grid__table tbody th[scope="row"] { padding: 0 var(--space-sm) 0 0; border: 0; font-family: var(--font-display); font-weight: 500; font-variation-settings: "opsz" 12; font-size: var(--text-sm); line-height: 1.5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.grid__table tbody th a { color: var(--color-ink); }
+.grid__code { display: none; text-decoration: none; }
+.grid__table td { height: 1.5rem; vertical-align: middle; text-align: center; font-family: var(--font-display); font-size: var(--text-xs); font-weight: 800; line-height: 1.5rem; color: var(--color-paper); }
+.grid__l0 { background: var(--grid-0); }
+.grid__l1 { background: var(--grid-1); }
+.grid__l2 { background: var(--grid-2); }
+.grid__l3 { background: var(--grid-3); }
+.grid__l4 { background: var(--grid-4); }
+.grid__none { background: repeating-linear-gradient(135deg, var(--color-paper-3) 0 2px, transparent 2px 6px); }
+.grid__swatch { color: var(--color-paper); font-family: var(--font-display); font-size: var(--text-xs); font-weight: 800; line-height: 0.75rem; text-align: center; }
+.grid__yours th a { font-weight: 800; }
+.grid__yours td { box-shadow: 0 -2px 0 var(--color-ink), 0 2px 0 var(--color-ink); }
+.grid__table tbody tr:hover th a { text-decoration-thickness: 2px; }
+@media (max-width: 60rem) {
+  .grid__corner { width: 2rem; font-size: 0; }
+  .grid__table tbody th[scope="row"] { padding: 0; overflow: visible; line-height: 1.25rem; }
+  .grid__name { display: none; }
+  .grid__code { display: inline; }
+  .grid__table { min-width: 22rem; }
+  .grid__table td { height: 1.25rem; line-height: 1.25rem; }
+}
 
 .strips { margin: 0 0 var(--space-xl); }
 .strips__row { padding-block: var(--space-sm); border-top: var(--rule-hair) solid var(--color-rule); }

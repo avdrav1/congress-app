@@ -365,3 +365,61 @@ export const topicInWords = (t: StateTopic) => t.label.charAt(0).toLowerCase() +
 
 /** A state's address on this site: its two letters in lower case. */
 export const statePath = (state: string) => `/state/${state.toLowerCase()}`;
+
+/* ---------- Every state by every topic ---------- */
+
+/** How a state's share of a topic sits beside the middle state's: -2 well below, -1 below, 0 about the usual, 1 above, 2 well above. */
+export type Level = -2 | -1 | 0 | 1 | 2;
+/** A share within this many bills of the middle state's counts as the usual one: two bills in a short session can be three times the usual share. */
+export const MIN_GAP_BILLS = 5;
+export const LEVEL_WORDS: Record<Level, string> = {
+  [-2]: "under half the usual share",
+  [-1]: "below the usual share",
+  [0]: "about the usual share",
+  [1]: "above the usual share",
+  [2]: "twice the usual share or more",
+};
+
+/** The level for a ratio to the middle state, given how many bills the state filed on the topic and how many the usual share would have been. */
+export function levelOf(times: number, filed: number, usual: number): Level {
+  if (Math.abs(filed - usual) < MIN_GAP_BILLS) return 0;
+  if (times >= 2) return 2;
+  if (times > 1.25) return 1;
+  if (times >= 0.8) return 0;
+  return times >= 0.5 ? -1 : -2;
+}
+
+export interface GridCell {
+  filed: number;
+  share: number | null;
+  times: number | null;
+  /** Null when no share could be worked out for the state, or the middle state has none of the topic. */
+  level: Level | null;
+}
+export interface TopicGrid {
+  /** The columns: the topic with the most bills first, "other" last. */
+  topics: StateTopic[];
+  /** One row per counted state, in the order given (their codes, unless the caller sorts them); `cells` runs with `topics`. */
+  states: { state: string; all: number; cells: GridCell[] }[];
+}
+
+/** Every counted state against every topic, each cell set beside the middle state. */
+export function topicGrid(cells: TopicCell[]): TopicGrid {
+  const { rows, coverage: cover } = topicRows(cells);
+  const topics = rows.map((r) => r.topic);
+  const columns = topics.map((t) => {
+    const { rows: of, middle } = stateRows(cells, t.slug);
+    return { by: new Map(of.map((r) => [r.state, r])), middle };
+  });
+  const states = cover.counted.map((state) => ({
+    state,
+    all: columns[0]?.by.get(state)?.all ?? 0,
+    cells: columns.map(({ by, middle }) => {
+      const r = by.get(state);
+      if (!r) return { filed: 0, share: null, times: null, level: null };
+      // The usual count is what the middle state's share would come to among this state's bills.
+      return { filed: r.filed, share: r.share, times: r.times, level: r.times !== null && middle ? levelOf(r.times, r.filed, middle * r.all) : null };
+    }),
+  }));
+  return { topics, states };
+}

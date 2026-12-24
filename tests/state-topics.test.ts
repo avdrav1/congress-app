@@ -4,7 +4,7 @@ import { ISSUES } from "../src/lib/issues";
 import {
   coverage, median, MIN_RECENT_BILLS, MIN_STATE_BILLS, OTHER, percentWords, portion, readBillLines, readTopics, STATE_TOPICS, stateRows, stateTopic, timesWords,
   TITLE_MAX, TOPIC_SCHEMA, topicPrompt, topicRows, topicSystemPrompt, type TopicCell,
-  MIN_STANDOUT_BILLS, roundEnd, standouts, statePath, topicsOfState,
+  levelOf, MIN_GAP_BILLS, MIN_STANDOUT_BILLS, roundEnd, standouts, statePath, topicGrid, topicsOfState,
 } from "../src/lib/state-topics";
 
 const cell = (state: string, topic: string | null, filed: number, more: Partial<TopicCell> = {}): TopicCell => ({ state, topic, filed, recent: 0, passed: 0, law: 0, ...more });
@@ -211,5 +211,44 @@ describe("one state's topics", () => {
 
   it("addresses a state by its two letters in lower case", () => {
     expect(statePath("OH")).toBe("/state/oh");
+  });
+});
+
+describe("the state-by-topic grid", () => {
+  it("puts a ratio to the middle state on one of five levels", () => {
+    expect(levelOf(2.4, 48, 20)).toBe(2);
+    expect(levelOf(1.5, 30, 20)).toBe(1);
+    expect(levelOf(1.1, 110, 100)).toBe(0);
+    expect(levelOf(0.6, 12, 20)).toBe(-1);
+    expect(levelOf(0.2, 4, 20)).toBe(-2);
+    expect(levelOf(0, 0, 20)).toBe(-2);
+  });
+
+  it("calls a difference of a few bills the usual share, however large the ratio", () => {
+    expect(levelOf(3, 3, 1)).toBe(0);
+    expect(levelOf(0, 0, MIN_GAP_BILLS - 1)).toBe(0);
+    expect(levelOf(0, 0, MIN_GAP_BILLS)).toBe(-2);
+  });
+
+  it("sets every counted state against every topic, the largest topic first", () => {
+    // Health is 40%, 20% and 10% of three states' 100 bills: the middle is 20%.
+    const cells = [
+      cell("OH", "health", 40), cell("OH", "taxes", 60),
+      cell("TX", "health", 20), cell("TX", "taxes", 80),
+      cell("VT", "health", 10), cell("VT", "taxes", 90),
+      cell("GU", "health", 4), cell("GU", "taxes", 6),
+      cell("WY", "health", 3), cell("WY", null, 60),
+    ];
+    const grid = topicGrid(cells);
+    expect(grid.topics.slice(0, 2).map((t) => t.slug)).toEqual(["taxes", "health"]);
+    expect(grid.topics.at(-1)!.slug).toBe(OTHER);
+    expect(grid.states.map((s) => s.state)).toEqual(["GU", "OH", "TX", "VT"]);
+    const health = (state: string) => grid.states.find((s) => s.state === state)!.cells[1];
+    expect(health("OH")).toMatchObject({ filed: 40, share: 0.4, times: 2, level: 2 });
+    expect(health("TX").level).toBe(0);
+    expect(health("VT").level).toBe(-1);
+    // Too few bills for a share, so no level; and a topic no state has is left blank everywhere.
+    expect(health("GU")).toMatchObject({ filed: 4, share: null, level: null });
+    expect(grid.states.every((s) => s.cells.length === STATE_TOPICS.length && s.cells[5].level === null)).toBe(true);
   });
 });

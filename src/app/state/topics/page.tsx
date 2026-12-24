@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { TopicBars } from "@/components/topic-bars";
+import { TopicGrid } from "@/components/topic-grid";
 import { TopicNote } from "@/components/topic-note";
 import { stateName } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
 import { getStateTopicCells } from "@/lib/state-queries";
-import { MIN_RECENT_BILLS, percentWords, RECENT_DAYS, roundEnd, statePath, topicRows } from "@/lib/state-topics";
+import { MIN_RECENT_BILLS, percentWords, RECENT_DAYS, roundEnd, statePath, topicGrid, topicRows } from "@/lib/state-topics";
 
 export const metadata: Metadata = {
   title: "What state legislatures are working on",
@@ -137,18 +138,12 @@ async function Topics() {
         <section className="section">
           <div className="container opens">
             <div className="head">
-              <h2>By state</h2>
-              <p className="lead">Choose a legislature to see what it is working on, topic by topic, beside the other states.</p>
+              <h2>State by topic</h2>
+              <p className="lead">
+                Where each legislature files more or less on a topic than the middle state does. Choose a legislature for its own figures.
+              </p>
             </div>
-            <ul className="statelist">
-              {[...coverage.counted]
-                .sort((a, b) => stateName(a).localeCompare(stateName(b)))
-                .map((s) => (
-                  <li key={s}>
-                    <Link href={statePath(s)}>{stateName(s)}</Link>
-                  </li>
-                ))}
-            </ul>
+            <TopicGrid grid={topicGrid(cells)} highlight={yours} />
           </div>
         </section>
       )}
