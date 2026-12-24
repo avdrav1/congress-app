@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { StateTopicMap } from "@/components/state-topic-map";
 import { TopicNote } from "@/components/topic-note";
 import { formatDay, stateName } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
@@ -109,6 +110,7 @@ async function Topic({ params }: Pick<PageProps<"/state/topics/[topic]">, "param
             </p>
           </div>
           {mine && <p className="gist">{yours(mine, label)}</p>}
+          {rows.some((r) => r.share) && <StateTopicMap rows={rows} label={label} highlight={district?.state} />}
           {rows.length ? (
             <div className="table-wrap">
               <table className="stack">
