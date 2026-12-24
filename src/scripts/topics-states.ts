@@ -2,7 +2,7 @@
  * Sorts state bills in current sessions into topics from their titles, through
  * Claude Code signed in with a Claude plan (not the API).
  *
- *   pnpm topics:states [--limit N] [--state GA] [--batch 50] [--concurrency N] [--stop-at 0.7]
+ *   pnpm topics:states [--limit N] [--state GA] [--batch 50] [--concurrency N] [--stop-at 0.7] [--from FILE]
  *
  * Takes bills, proposed bills and constitutional amendments in sessions marked
  * current that have no topic yet, or whose title has changed since, one state
@@ -11,22 +11,24 @@
  * of the plan's limits is used. Safe to stop and re-run: each batch is saved as
  * it comes back, and a bill the model skipped is asked about again next time.
  * Run it on a machine where `claude` is signed in; the server is not one.
+ *
+ * --from sorts the bills listed in a file instead of looking for them in this
+ * database: one JSON object to a line with id, state and title. The server
+ * hears of new bills every day and this machine only monthly, so the refresh
+ * script lists the server's unsorted bills this way.
  */
 import "dotenv/config";
+import { readFileSync } from "node:fs";
 import { countUse, LimitReached, planUse, readClaudeCodeEvents, runClaudeCode } from "../lib/claude-code";
 import { db } from "../lib/db";
-import { readTopics, STATE_TOPIC_MODEL, TOPIC_KINDS, TOPIC_SCHEMA, topicPrompt, topicSystemPrompt } from "../lib/state-topics";
+import { readBillLines, readTopics, STATE_TOPIC_MODEL, TOPIC_KINDS, TOPIC_SCHEMA, topicPrompt, topicSystemPrompt, type TopicBill } from "../lib/state-topics";
 
 const arg = (name: string) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : undefined;
 };
 
-interface Row {
-  id: string;
-  state: string;
-  title: string;
-}
+type Row = TopicBill;
 
 async function sortBatch(system: string, bills: Row[]): Promise<number> {
   const stdout = await runClaudeCode({ model: STATE_TOPIC_MODEL, effort: "low", system, prompt: topicPrompt(bills), schema: TOPIC_SCHEMA });
@@ -49,7 +51,10 @@ async function main() {
   const concurrency = Math.max(1, Number(arg("concurrency") ?? 4));
   const state = arg("state")?.toUpperCase() ?? null;
   const stopAt = arg("stop-at") ? Number(arg("stop-at")) : null;
-  const bills = await db.$queryRaw<Row[]>`
+  const from = arg("from");
+  const bills = from
+    ? readBillLines(readFileSync(from, "utf8")).filter((b) => !state || b.state === state).slice(0, limit)
+    : await db.$queryRaw<Row[]>`
     select b.id, b.state, b.title
     from "StateBill" b join "StateSession" s on s.id = b."sessionId"
     where s.active and b.kind = any(${TOPIC_KINDS})

@@ -30,7 +30,7 @@ After pulling a change to `prisma/schema.prisma`, run `pnpm db:migrate` and rest
 | `pnpm summarize` | Write plain-English summaries with Claude for bills that were voted on or became law |
 | `pnpm summarize:states` | Write plain-English summaries of state bills that passed a chamber or became law (laws first; `--laws-only` for those alone), through Claude Code signed in with a Claude plan (not the API). Run it on a machine where `claude` is signed in; it stops by itself at the plan's usage limit and resumes on the next run |
 | `pnpm texts:states` | Fetch the full text of state bills for which Open States holds only an amendment, from the state's own site (needs `pdftotext`) |
-| `pnpm topics:states` | Sort state bills in current sessions into topics from their titles, 50 to a request, through Claude Code signed in with a Claude plan. `--limit N` bills (default 5,000), `--state GA`, `--stop-at 0.7`. Safe to stop and re-run |
+| `pnpm topics:states` | Sort state bills in current sessions into topics from their titles, 50 to a request, through Claude Code signed in with a Claude plan. `--limit N` bills (default 5,000), `--state GA`, `--stop-at 0.7`, `--from FILE` for a list of bills from elsewhere. Safe to stop and re-run |
 | `pnpm digest:send` | Email last week's digest to confirmed subscribers, with their state legislators' votes when they subscribed from a street address |
 | `pnpm seed:calls` | Add made-up call reports for every sitting member, so the call pages have something to show in development; `--clear` removes them. Refuses to run where `APP_URL` names a public site |
 | `pnpm test` | Unit tests (parsers, date maths, lookups, digest, call reports, state topics) |
@@ -131,7 +131,7 @@ State summaries are written through Claude Code signed in with a Claude plan, so
 
 1. When Open States has published a newer monthly download (on the 1st), it fetches and restores it beside the copy in use, swaps the two once the new one is whole, and reloads the sessions that were running in the last four months. This is how the words of new bills arrive, so a new law can wait up to a month for its summary.
 2. It runs `pnpm texts:states` (see below), then `pnpm summarize:states` for bills that passed a chamber or became law and have text but no summary, or whose text has changed since, stopping at 70% of any of the plan's usage limits (`STATE_REFRESH_STOP_AT`) so the plan stays usable for other work.
-3. It runs `pnpm topics:states` for bills in current sessions that have no topic yet (at most `STATE_REFRESH_TOPICS`, default 20,000, in one run), stopping at the same share of the plan's limits.
+3. It runs `pnpm topics:states` for bills in current sessions that have no topic yet (at most `STATE_REFRESH_TOPICS`, default 20,000, in one run), stopping at the same share of the plan's limits. It then asks the server which of its bills have no topic and sorts those too (`--from`), because the server hears of new bills every day and this machine only once a month.
 4. It copies the summaries and topics to the server, removes there any summaries that were withdrawn here, and copies which document each bill's "Read the text" link goes to where that was corrected.
 
 Summaries are not tied to a bill's row, because a reload replaces whole sessions; they are matched by the bill's id.

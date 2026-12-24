@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readClaudeCodeEvents } from "../src/lib/claude-code";
 import { ISSUES } from "../src/lib/issues";
 import {
-  coverage, median, MIN_RECENT_BILLS, MIN_STATE_BILLS, OTHER, percentWords, portion, readTopics, STATE_TOPICS, stateRows, stateTopic, timesWords,
+  coverage, median, MIN_RECENT_BILLS, MIN_STATE_BILLS, OTHER, percentWords, portion, readBillLines, readTopics, STATE_TOPICS, stateRows, stateTopic, timesWords,
   TITLE_MAX, TOPIC_SCHEMA, topicPrompt, topicRows, topicSystemPrompt, type TopicCell,
 } from "../src/lib/state-topics";
 
@@ -45,6 +45,14 @@ describe("asking for topics", () => {
   it("drops a bill answered twice with different topics, and keeps one answered twice the same", () => {
     const got = readTopics({ labels: [{ n: 1, topic: "health" }, { n: 1, topic: "crime" }, { n: 2, topic: "jobs" }, { n: 2, topic: "jobs" }] }, 2);
     expect([...got]).toEqual([[1, "jobs"]]);
+  });
+
+  it("reads a list of bills from JSON lines and passes over anything else", () => {
+    const text = ['{"id":"ga-2027_28-hb1","state":"GA","title":"Taxes; a \\"new\\" credit"}', "", "psql: notice", '{"id":"x","state":"GA"}', "{broken", '{"id":"tx-90-sb2","state":"TX","title":"Water"}'].join("\n");
+    expect(readBillLines(text)).toEqual([
+      { id: "ga-2027_28-hb1", state: "GA", title: 'Taxes; a "new" credit' },
+      { id: "tx-90-sb2", state: "TX", title: "Water" },
+    ]);
   });
 
   it("gives nothing for an answer in the wrong form", () => {

@@ -121,6 +121,27 @@ export function readTopics(output: unknown, count: number): Map<number, string> 
   return found;
 }
 
+export interface TopicBill {
+  id: string;
+  state: string;
+  title: string;
+}
+
+/** Bills from a file of JSON lines; a line that is not a bill is passed over. */
+export function readBillLines(text: string): TopicBill[] {
+  const rows: TopicBill[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim().startsWith("{")) continue;
+    try {
+      const o = JSON.parse(line) as Partial<TopicBill>;
+      if (typeof o.id === "string" && typeof o.state === "string" && typeof o.title === "string" && o.id && o.title) rows.push({ id: o.id, state: o.state, title: o.title });
+    } catch {
+      // not a bill
+    }
+  }
+  return rows;
+}
+
 /* ---------- Counting ---------- */
 
 /** A state is counted once this share of its bills is sorted, so a half-sorted state does not skew a comparison. */

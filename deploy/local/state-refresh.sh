@@ -94,6 +94,26 @@ topics() {
   if pgrep -f "scripts/topics-states.ts" > /dev/null; then say "a topic run is already going; leaving it to finish"; return 0; fi
   say "sorting bills in current sessions without a topic (at most $TOPICS, stopping at $STOP_AT of a plan limit)"
   pnpm -s topics:states --limit "$TOPICS" --stop-at "$STOP_AT" 2>&1 | grep -vE "^  [0-9]+ sorted"
+  server_topics
+}
+
+# The server hears of new bills every day and this machine only monthly, so sort the bills it has without a topic too.
+server_topics() {
+  [ -n "$SERVER" ] || return 0
+  remote="docker exec -i congress-app-db-1 psql -q -U congress -d congress -v ON_ERROR_STOP=1"
+  ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "$remote -At" > "$STATE_DIR/unsorted.jsonl" 2>/dev/null <<'SQL' || { say "could not list the server's unsorted bills"; return 0; }
+select json_build_object('id', b.id, 'state', b.state, 'title', b.title)::text
+from "StateBill" b join "StateSession" s on s.id = b."sessionId"
+where s.active and b.kind in ('bill', 'proposed bill', 'constitutional amendment')
+  and not exists (select 1 from "StateBillTopic" t where t."billId" = b.id and t."titleChars" = length(b.title))
+order by b.state, b.id
+SQL
+  waiting="$(wc -l < "$STATE_DIR/unsorted.jsonl")"
+  if [ "$waiting" -gt 0 ]; then
+    say "sorting $waiting bill(s) the server has without a topic"
+    pnpm -s topics:states --from "$STATE_DIR/unsorted.jsonl" --limit "$TOPICS" --stop-at "$STOP_AT" 2>&1 | grep -vE "^  [0-9]+ sorted"
+  fi
+  rm -f "$STATE_DIR/unsorted.jsonl"
 }
 
 # --- 4. Copy to the server -----------------------------------------------------
