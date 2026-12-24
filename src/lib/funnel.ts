@@ -113,3 +113,30 @@ export function buildFunnel(bills: BillForFunnel[]): Funnel {
     [...map].map(([key, tally]) => ({ key, tally })).sort((a, b) => b.tally.reached[0] - a.tally.reached[0] || a.key.localeCompare(b.key));
   return { overall, topics: sorted(topics), committees: sorted(committees) };
 }
+
+/* ---------- The steps drawn as bars ---------- */
+
+/** A group with fewer bills than this gets no bars: one bill more or less would move them too far. */
+export const MIN_BILLS_TO_CHART = 25;
+
+export interface StepShares {
+  /** Shares of the bills introduced, 0 to 1. Each is at most the one before. */
+  committee: number;
+  chamber: number;
+  law: number;
+}
+
+/** How much of a group got past committee, passed a chamber and became law; null when the group is too small to chart. */
+export function stepShares(tally: Tally): StepShares | null {
+  const total = tally.reached[0];
+  if (total < MIN_BILLS_TO_CHART) return null;
+  return { committee: tally.reached[1] / total, chamber: tally.reached[2] / total, law: tally.reached[5] / total };
+}
+
+const SCALE_ENDS = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1];
+
+/** Where the chart's scale ends: the first round figure at or above the largest share drawn, so no bar is cut off. */
+export function scaleEnd(shares: (StepShares | null)[]): number {
+  const top = Math.max(0, ...shares.map((s) => s?.committee ?? 0));
+  return SCALE_ENDS.find((e) => e >= top) ?? 1;
+}

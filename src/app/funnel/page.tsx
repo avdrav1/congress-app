@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { StepBars } from "@/components/step-bars";
 import { congressRange, currentCongress } from "@/lib/congress";
 import { formatDay, ordinal } from "@/lib/format";
 import { share, STAGES, stoppedAt, type Tally } from "@/lib/funnel";
@@ -172,6 +173,7 @@ async function Funnel({ searchParams }: Pick<PageProps<"/funnel">, "searchParams
               on that subject.
             </p>
           </div>
+          <StepBars first="Subject" groups={funnel.topics.map((t) => ({ ...t, name: t.key || "No subject assigned yet" }))} />
           <GroupTable
             first="Subject"
             groups={funnel.topics.map((t) => ({ ...t, name: t.key || "No subject assigned yet" }))}
@@ -193,6 +195,7 @@ async function Funnel({ searchParams }: Pick<PageProps<"/funnel">, "searchParams
               groups.length > 0 && (
                 <div key={chamber}>
                   <h3 className="side-head">{chamber} committees</h3>
+                  <StepBars first="Committee" groups={groups} />
                   <GroupTable first="Committee" groups={groups} />
                 </div>
               ),
