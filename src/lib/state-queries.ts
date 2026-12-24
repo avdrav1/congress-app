@@ -8,6 +8,7 @@ import { parseWeek } from "./digest";
 import { plainSummariesOn } from "./queries";
 import { loadStateDigest } from "./state-digest";
 import { seatCovers } from "./state-facts";
+import { RECENT_DAYS, TOPIC_KINDS, type TopicCell } from "./state-topics";
 
 const legislatorCard = {
   id: true,
@@ -214,4 +215,54 @@ export async function getStatePlainSummary(billId: string) {
   cacheLife("hours");
   if (!plainSummariesOn()) return null;
   return db.stateBillSummary.findUnique({ where: { billId }, select: { headline: true, points: true, textUrl: true } });
+}
+
+/** Bills in current sessions counted by state and topic; a null topic is the bills not sorted yet. */
+export async function getStateTopicCells(): Promise<TopicCell[]> {
+  "use cache";
+  cacheLife("hours");
+  const rows = await db.$queryRaw<{ state: string; topic: string | null; filed: bigint; recent: bigint; passed: bigint; law: bigint }[]>`
+    select b.state, t.topic,
+      count(*) as filed,
+      count(*) filter (where b."introducedDate" > current_date - ${RECENT_DAYS}::int and b."introducedDate" <= current_date) as recent,
+      count(*) filter (where b."passedLowerDate" is not null or b."passedUpperDate" is not null or b."signedDate" is not null or b."becameLawDate" is not null) as passed,
+      count(*) filter (where b."signedDate" is not null or b."becameLawDate" is not null) as law
+    from "StateBill" b join "StateSession" s on s.id = b."sessionId"
+      left join "StateBillTopic" t on t."billId" = b.id
+    where s.active and b.kind = any(${TOPIC_KINDS})
+    group by b.state, t.topic`;
+  return rows.map((r) => ({ state: r.state, topic: r.topic, filed: Number(r.filed), recent: Number(r.recent), passed: Number(r.passed), law: Number(r.law) }));
+}
+
+export const TOPIC_BILLS_SHOWN = 12;
+
+/** The bills on a topic in current sessions that moved most recently, or of those that became law. */
+export async function getStateTopicBills(topic: string, lawsOnly: boolean) {
+  "use cache";
+  cacheLife("hours");
+  const ids = await db.$queryRaw<{ id: string }[]>`
+    select b.id
+    from "StateBillTopic" t join "StateBill" b on b.id = t."billId" join "StateSession" s on s.id = b."sessionId"
+    where t.topic = ${topic} and s.active and b.kind = any(${TOPIC_KINDS})
+      and b."latestActionDate" <= current_date + 1
+      and (not ${lawsOnly} or b."signedDate" is not null or b."becameLawDate" is not null)
+    order by b."latestActionDate" desc, b.id
+    limit ${TOPIC_BILLS_SHOWN}`;
+  if (!ids.length) return [];
+  return db.stateBill.findMany({
+    where: { id: { in: ids.map((r) => r.id) } },
+    orderBy: [{ latestActionDate: "desc" }, { id: "asc" }],
+    select: {
+      id: true, state: true, identifier: true, title: true, kind: true, latestActionDate: true, latestActionText: true,
+      passedLowerDate: true, passedUpperDate: true, signedDate: true, vetoedDate: true, becameLawDate: true,
+      session: { select: { legislature: { select: { name: true, upperName: true, lowerName: true } } } },
+    },
+  });
+}
+
+/** The topic a state bill was sorted into, if it has been. */
+export async function getStateBillTopic(billId: string): Promise<string | null> {
+  "use cache";
+  cacheLife("hours");
+  return (await db.stateBillTopic.findUnique({ where: { billId }, select: { topic: true } }))?.topic ?? null;
 }

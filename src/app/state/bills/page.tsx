@@ -57,6 +57,9 @@ async function StateBills({ searchParams }: Pick<PageProps<"/state/bills">, "sea
               Bills before the state legislatures since 2021, as each legislature records them. Search by words in a title or by a bill number.
             </p>
           </div>
+          <p className="source label">
+            <Link href="/state/topics">What the legislatures are working on, by topic</Link>
+          </p>
           <Form action="/state/bills" className="lookup">
             <div className="lookup__row">
               <div className="field">

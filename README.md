@@ -30,9 +30,10 @@ After pulling a change to `prisma/schema.prisma`, run `pnpm db:migrate` and rest
 | `pnpm summarize` | Write plain-English summaries with Claude for bills that were voted on or became law |
 | `pnpm summarize:states` | Write plain-English summaries of state bills that passed a chamber or became law (laws first; `--laws-only` for those alone), through Claude Code signed in with a Claude plan (not the API). Run it on a machine where `claude` is signed in; it stops by itself at the plan's usage limit and resumes on the next run |
 | `pnpm texts:states` | Fetch the full text of state bills for which Open States holds only an amendment, from the state's own site (needs `pdftotext`) |
+| `pnpm topics:states` | Sort state bills in current sessions into topics from their titles, 50 to a request, through Claude Code signed in with a Claude plan. `--limit N` bills (default 5,000), `--state GA`, `--stop-at 0.7`. Safe to stop and re-run |
 | `pnpm digest:send` | Email last week's digest to confirmed subscribers, with their state legislators' votes when they subscribed from a street address |
 | `pnpm seed:calls` | Add made-up call reports for every sitting member, so the call pages have something to show in development; `--clear` removes them. Refuses to run where `APP_URL` names a public site |
-| `pnpm test` | Unit tests (parsers, date maths, lookups, digest, call reports) |
+| `pnpm test` | Unit tests (parsers, date maths, lookups, digest, call reports, state topics) |
 | `pnpm typecheck` | TypeScript check |
 | `pnpm dev` | Next.js dev server |
 
@@ -97,7 +98,9 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/funnel` | How many bills get past committee, pass a chamber and become law, overall, by subject and by committee; `?congress=N` for an earlier Congress |
 | `/state/legislators/[id]` | A state legislator: seat, latest floor votes, bills and resolutions led |
 | `/state/bills` | Browse and search state bills: `?q=` words in a title or a bill number, `?state=GA` (or `all`), `?step=passed` or `law`, `?kind=all` to include resolutions, `?page=N` |
-| `/state/bills/[id]` | A state bill: how far it got, sponsors, floor votes (and how your own state legislators voted), actions |
+| `/state/bills/[id]` | A state bill: how far it got, its topic, sponsors, floor votes (and how your own state legislators voted), actions |
+| `/state/topics` | Bills in the current sessions of the state legislatures counted by topic: filed, in how many legislatures, passed a chamber, became law |
+| `/state/topics/[topic]` | One topic state by state: its share of each legislature's bills against the middle state, and the latest bills and laws on it |
 
 The district and the chosen issues are kept in cookies, with a random id set the first time a visitor opens a call card (see below). There are no accounts.
 
@@ -128,7 +131,8 @@ State summaries are written through Claude Code signed in with a Claude plan, so
 
 1. When Open States has published a newer monthly download (on the 1st), it fetches and restores it beside the copy in use, swaps the two once the new one is whole, and reloads the sessions that were running in the last four months. This is how the words of new bills arrive, so a new law can wait up to a month for its summary.
 2. It runs `pnpm texts:states` (see below), then `pnpm summarize:states` for bills that passed a chamber or became law and have text but no summary, or whose text has changed since, stopping at 70% of any of the plan's usage limits (`STATE_REFRESH_STOP_AT`) so the plan stays usable for other work.
-3. It copies the summaries to the server, removes there any that were withdrawn here, and copies which document each bill's "Read the text" link goes to where that was corrected.
+3. It runs `pnpm topics:states` for bills in current sessions that have no topic yet (at most `STATE_REFRESH_TOPICS`, default 20,000, in one run), stopping at the same share of the plan's limits.
+4. It copies the summaries and topics to the server, removes there any summaries that were withdrawn here, and copies which document each bill's "Read the text" link goes to where that was corrected.
 
 Summaries are not tied to a bill's row, because a reload replaces whole sessions; they are matched by the bill's id.
 
@@ -142,6 +146,16 @@ systemctl --user enable --now congress-state-refresh.timer
 ```
 
 It logs to `data/state-refresh/refresh.log`. Stop it with `systemctl --user disable --now congress-state-refresh.timer`. The plan's sign-in expires from time to time; when it has, the run writes nothing until `claude` is signed in again.
+
+### Topics
+
+States label their bills in their own ways (76,000 different subject labels across 35 legislatures) or not at all, so nothing in the record says what a bill is about in terms that can be compared across states. `pnpm topics:states` has a model (`STATE_TOPIC_MODEL`, default `claude-haiku-5-5`) sort each bill, proposed bill and constitutional amendment in a session marked current into one topic from its title. The list is the issues in `src/lib/issues.ts`, the same ones visitors follow for Congress, plus "Local and other" for a measure about one named place, a state symbol, a technical correction or a title that does not say what the bill does. Resolutions, appointments and memorials are not sorted. The instructions and the counting are in `src/lib/state-topics.ts`; the topic is kept in `StateBillTopic`, matched by the bill's id like a summary, and a bill is sorted again when its title changes.
+
+- **This is not the official record, and the pages say so** wherever a topic or a count by topic appears. One topic per bill means a bill on two subjects is counted under one.
+- **How right it is.** In December 2026 a stronger model (`claude-opus-5-6`) sorted a random 300 of the same bills from the same instructions; the two agreed on 269 (90%). Almost all the rest were bills that fit two topics, such as a wage rule for school employees. Against Alabama's own single-subject labels, 71 of 74 education bills, 56 of 57 election bills and 28 of 38 health bills landed on the matching topic. Check a sample again after changing the instructions or the model, and sort everything again (`truncate "StateBillTopic"`) so one set of rules stands behind every count.
+- **What the pages count.** A legislature is counted once 90% of its bills are sorted, so a half-sorted state does not skew a comparison. A topic's share of a legislature's bills is worked out only from 50 bills up, and is compared with the middle state's share, never with a raw count, because legislatures differ a hundredfold in how many bills they file. The share among bills introduced in the last 30 days appears only when at least 100 were.
+- **What they cannot say.** Only current sessions are sorted, so nothing compares this session with the last one; that needs the earlier sessions sorted too (about 350,000 bills since 2023). Legislatures meet on different calendars and most open new sessions in January, when the counts start again from the bills filed so far.
+- **Cost.** Sorting all 147,809 bills in current sessions in December 2026 took 40 minutes and 2,957 requests, and used about 10% of the plan's five-hour limit and 2% of its weekly one.
 
 `pnpm ingest state-updates` needs a free key from [open.pluralpolicy.com](https://open.pluralpolicy.com/accounts/profile/) in `OPENSTATES_API_KEY`. The key allows 10 requests a minute, so the job waits between requests; each request carries up to 20 changed bills. It saves its place after every request and takes the stalest state first, so a run that reaches the limit loses nothing and the next one carries on. The key also has a daily limit (about 250 requests, going by where a full run stopped), so a legislature that is out of session is read once a week instead of every day. It counts as in session when one of its bills moved or had its record changed in the past two weeks, or a session opens or opened within two weeks of today; the sessions' own end dates are too often wrong to use. `--state GA` reads a state regardless. A bill that first appears this way has no text until the next full load.
 
@@ -216,6 +230,7 @@ src/ingest/run.ts         command-line entry point
 src/lib/digest.ts         the weekly digest, shared by the page and the email
 src/lib/issues.ts         the issues a visitor can follow, mapped to policy areas
 src/lib/summarize.ts      the prompt and the call to Claude
+src/lib/state-topics.ts   the topics state bills are sorted into, the instructions to the model, and the counting
 src/scripts/              summarize, digest:send and lookup commands
 src/app/                  pages and server actions
 tests/                    unit tests and saved source files used as fixtures

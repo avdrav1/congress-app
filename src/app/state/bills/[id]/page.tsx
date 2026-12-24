@@ -7,7 +7,8 @@ import { Steps, type Step } from "@/components/steps";
 import { formatDay, stateName } from "@/lib/format";
 import { readStateDistricts } from "@/lib/location";
 import { chamberName, furthestStep, legislatorPath } from "@/lib/state-facts";
-import { getStateBill, getStatePlainSummary, getStatePositionsOnBill, getYourStateLegislators } from "@/lib/state-queries";
+import { stateTopic } from "@/lib/state-topics";
+import { getStateBill, getStateBillTopic, getStatePlainSummary, getStatePositionsOnBill, getYourStateLegislators } from "@/lib/state-queries";
 
 const validId = (id: string) => /^[a-z]{2}-[a-z0-9_]{1,60}-[a-z0-9-]{1,60}$/.test(id);
 const load = (id: string) => (validId(id) ? getStateBill(id) : null);
@@ -30,7 +31,7 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const bill = await load(id);
   if (!bill) notFound();
-  const plain = await getStatePlainSummary(bill.id);
+  const [plain, topic] = await Promise.all([getStatePlainSummary(bill.id), getStateBillTopic(bill.id).then(stateTopic)]);
   const place = stateName(bill.state);
   const legislature = bill.session.legislature;
   // Where the stored document is an amendment, link to the full bill if the state lists one, and say so if it does not.
@@ -126,6 +127,11 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
             {bill.sourceUrl && textLink && " · "}
             {textLink && <a href={textLink.url}>{textLink.label}</a>}
           </p>
+          {topic && (
+            <p className="source meta">
+              Topic: <Link href={`/state/topics/${topic.slug}`}>{topic.label}</Link>, as sorted by an AI model from the title, not by the state.
+            </p>
+          )}
           {bill.kind !== "bill" && <p className="source meta">This is a {bill.kind}, not a bill. Many resolutions honor a person or mark an occasion and change no law.</p>}
         </div>
       </section>
