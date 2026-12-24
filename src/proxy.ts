@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { adminAllowed } from "@/lib/admin";
 import { db } from "@/lib/db";
-import { recordsFor, type RecordRef } from "@/lib/records";
+import { notFoundHtml, recordsFor, type RecordRef } from "@/lib/records";
 
 /** Asks for the admin password before anything under /admin is served. */
 function admin(request: NextRequest) {
@@ -42,7 +42,7 @@ async function exists(ref: Exclude<RecordRef, "missing" | null>): Promise<boolea
  * Pages are sent in parts, and the first part goes out with "200 OK" before a
  * page can find that its record is missing. So the check is made here, ahead
  * of the page: an address for a member, bill, vote, hearing or state record
- * that does not exist is answered with the not-found page and a real 404.
+ * that does not exist is answered here with a not-found page and a real 404.
  */
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -57,8 +57,8 @@ export async function proxy(request: NextRequest) {
       return NextResponse.next();
     }
   }
-  // No route matches this address, so Next.js serves the not-found page with status 404.
-  return missing ? NextResponse.rewrite(new URL("/_not-found", request.url), { status: 404 }) : NextResponse.next();
+  if (!missing) return NextResponse.next();
+  return new NextResponse(notFoundHtml(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex" } });
 }
 
 export const config = {

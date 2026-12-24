@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ordinal } from "../src/lib/format";
-import { recordsFor } from "../src/lib/records";
+import { notFoundHtml, recordsFor } from "../src/lib/records";
 import { absoluteUrl, addressed, anySet, billMeta, clip, describe as describeText, DESCRIPTION_MAX, legislatorMeta, memberMeta, memberSeat, siteUrl, stateBillMeta, TITLE_MAX, voteMeta } from "../src/lib/site";
 import { parseSitemapName, SITEMAP_CHUNK, sitemapIndexXml, sitemapNames, sitemapXml } from "../src/lib/sitemap";
 
@@ -123,6 +123,17 @@ describe("which record an address is for", () => {
 
   it("leaves lists, topics that exist and other pages alone", () => {
     for (const path of ["/", "/funnel", "/state/bills", "/state/topics", "/state/topics/health", "/hearings", "/omnibus", "/digest"]) expect(recordsFor(path), path).toEqual([]);
+  });
+});
+
+describe("the page for a missing record", () => {
+  it("is a whole document that asks not to be indexed and links back into the site", () => {
+    const html = notFoundHtml();
+    expect(html.startsWith("<!doctype html>")).toBe(true);
+    expect(html).toContain('<meta name="robots" content="noindex">');
+    expect(html).toContain("<h1>Page not found</h1>");
+    expect(html).toContain('href="/"');
+    expect(html).not.toMatch(/<script/);
   });
 });
 
