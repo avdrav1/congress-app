@@ -3,10 +3,10 @@ import { addressed } from "@/lib/site";
 import Link from "next/link";
 import { Suspense } from "react";
 import { StepBars } from "@/components/step-bars";
-import { congressRange, currentCongress } from "@/lib/congress";
+import { congressRange } from "@/lib/congress";
 import { formatDay, ordinal } from "@/lib/format";
 import { share, STAGES, stoppedAt, type Tally } from "@/lib/funnel";
-import { getCongresses, getFunnel } from "@/lib/queries";
+import { getCongresses, getCurrentCongress, getFunnel } from "@/lib/queries";
 
 /** Each Congress is its own count, so an earlier one keeps its own address. */
 export async function generateMetadata({ searchParams }: PageProps<"/funnel">): Promise<Metadata> {
@@ -72,7 +72,7 @@ function GroupTable({ first, groups }: { first: string; groups: { key: string; n
 }
 
 async function Funnel({ searchParams }: Pick<PageProps<"/funnel">, "searchParams">) {
-  const [query, congresses] = await Promise.all([searchParams, getCongresses()]);
+  const [query, congresses, now] = await Promise.all([searchParams, getCongresses(), getCurrentCongress()]);
   if (!congresses.length) {
     return (
       <section className="section section--first">
@@ -88,7 +88,7 @@ async function Funnel({ searchParams }: Pick<PageProps<"/funnel">, "searchParams
   const all = await Promise.all(congresses.map((c) => getFunnel(c)));
   const funnel = all.find((f) => f.congress === congress)!;
   const total = funnel.overall.reached[0];
-  const sitting = congress >= currentCongress();
+  const sitting = congress >= now;
   const { start, end } = congressRange(congress);
   const chambers = ["House", "Senate"].map((chamber) => ({
     chamber,
@@ -221,7 +221,7 @@ async function Funnel({ searchParams }: Pick<PageProps<"/funnel">, "searchParams
               first="Congress"
               groups={all.map((f) => ({
                 key: String(f.congress),
-                name: `${ordinal(f.congress)}${f.congress >= currentCongress() ? ", still sitting" : ""}`,
+                name: `${ordinal(f.congress)}${f.congress >= now ? ", still sitting" : ""}`,
                 tally: f.overall,
               }))}
             />

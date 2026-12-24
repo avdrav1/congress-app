@@ -292,6 +292,17 @@ export async function getCongresses(): Promise<number[]> {
   return rows.map((r) => r.number);
 }
 
+/**
+ * The Congress sitting now. A page reads it from here, not from the clock: a
+ * page may not read the current time while it is being prerendered, and the
+ * answer changes once in two years.
+ */
+export async function getCurrentCongress(): Promise<number> {
+  "use cache";
+  cacheLife("hours");
+  return currentCongress();
+}
+
 /** How far the bills of one Congress got: overall, by subject and by committee. */
 export async function getFunnel(congress: number) {
   "use cache";
