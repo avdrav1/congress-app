@@ -4,9 +4,10 @@
  * not through the API, so the work draws on the plan's usage limits. Called
  * only from `pnpm summarize:states`, on a machine where Claude Code is signed in.
  */
-import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
+import { countUse, LimitReached, readClaudeCodeEvents, runClaudeCode, type ClaudeCodeReply } from "./claude-code";
 import { HEADLINE_WORDS, SYSTEM as FEDERAL_SYSTEM, wordCount, type PlainSummary } from "./summarize";
+
+export { LimitReached, planUse } from "./claude-code";
 
 export const STATE_SUMMARY_MODEL = process.env.STATE_SUMMARY_MODEL || "claude-opus-5-5";
 export const POINT_WORDS = 40;
@@ -46,108 +47,23 @@ const SCHEMA = JSON.stringify({
   additionalProperties: false,
 });
 
-/** The plan's usage limit was reached; the job stops and picks up on its next run. */
-export class LimitReached extends Error {}
-
-export interface PlanUse {
-  /** What the same work would have cost at API prices, as Claude Code reports it. */
-  listCost: number;
-  inputTokens: number;
-  outputTokens: number;
-  requests: number;
-  /** Share of each of the plan's limits used so far, 0 to 1, as last reported. */
-  windows: Record<string, number>;
-}
-export const planUse: PlanUse = { listCost: 0, inputTokens: 0, outputTokens: 0, requests: 0, windows: {} };
-
-interface Reply {
-  summary: PlainSummary | null;
-  error: string | null;
-  limit: boolean;
-  listCost: number;
-  inputTokens: number;
-  outputTokens: number;
-  windows: Record<string, number>;
-}
-
-/** Reads what `claude -p --output-format stream-json` printed: one JSON object per line. */
-export function readClaudeCodeOutput(stdout: string): Reply {
-  const reply: Reply = { summary: null, error: "Claude Code returned no result", limit: false, listCost: 0, inputTokens: 0, outputTokens: 0, windows: {} };
-  for (const line of stdout.split("\n")) {
-    if (!line.trim().startsWith("{")) continue;
-    let event: Record<string, unknown>;
-    try {
-      event = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (event.type === "rate_limit_event") {
-      const info = (event.rate_limit_info ?? {}) as { status?: string; unifiedWindows?: Record<string, { utilization?: number; status?: string }> };
-      for (const [name, w] of Object.entries(info.unifiedWindows ?? {})) {
-        if (typeof w.utilization === "number") reply.windows[name] = w.utilization;
-        if (w.status && w.status !== "allowed" && w.status !== "allowed_warning") reply.limit = true;
-      }
-      if (info.status && info.status !== "allowed" && info.status !== "allowed_warning") reply.limit = true;
-    }
-    if (event.type !== "result") continue;
-    const usage = (event.usage ?? {}) as Record<string, number>;
-    reply.listCost = Number(event.total_cost_usd ?? 0);
-    reply.inputTokens = (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
-    reply.outputTokens = usage.output_tokens ?? 0;
-    const text = typeof event.result === "string" ? event.result : "";
-    if (event.is_error || event.subtype !== "success") {
-      reply.error = text.slice(0, 300) || `Claude Code stopped (${String(event.subtype)})`;
-      if (event.api_error_status === 429 || /usage limit|rate limit|limit reached|out of (extra )?usage/i.test(text)) reply.limit = true;
-      continue;
-    }
-    const out = event.structured_output as { headline?: unknown; points?: unknown } | undefined;
-    if (!out || typeof out.headline !== "string" || !Array.isArray(out.points)) {
-      reply.error = "the response did not contain a summary";
-      continue;
-    }
-    const points = out.points.filter((p): p is string => typeof p === "string").map((p) => p.trim()).filter(Boolean);
-    if (!out.headline.trim() || points.length === 0) {
-      reply.error = "the response did not contain a summary";
-      continue;
-    }
-    reply.summary = { headline: out.headline.trim(), points };
-    reply.error = null;
+/** Reads what `claude -p --output-format stream-json` printed and takes the summary out of it. */
+export function readClaudeCodeOutput(stdout: string): ClaudeCodeReply & { summary: PlainSummary | null } {
+  const reply = readClaudeCodeEvents(stdout);
+  if (reply.error) return { ...reply, summary: null };
+  const out = reply.output as { headline?: unknown; points?: unknown } | undefined;
+  const points = Array.isArray(out?.points) ? out.points.filter((p): p is string => typeof p === "string").map((p) => p.trim()).filter(Boolean) : [];
+  if (!out || typeof out.headline !== "string" || !out.headline.trim() || points.length === 0) {
+    return { ...reply, summary: null, error: "the response did not contain a summary" };
   }
-  return reply;
+  return { ...reply, summary: { headline: out.headline.trim(), points } };
 }
 
 /** One request through Claude Code: no tools, no project settings, only the given instructions. */
 async function ask(system: string, prompt: string): Promise<PlainSummary> {
-  // An API key in the environment would make Claude Code bill the API instead of the plan.
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (key.startsWith("ANTHROPIC_") || key === "CLAUDE_CODE_USE_BEDROCK" || key === "CLAUDE_CODE_USE_VERTEX") delete env[key];
-  const args = [
-    "-p", "--model", STATE_SUMMARY_MODEL, "--effort", "medium", "--tools", "", "--disable-slash-commands", "--strict-mcp-config",
-    "--setting-sources", "", "--no-session-persistence", "--system-prompt", system, "--output-format", "stream-json", "--verbose", "--json-schema", SCHEMA,
-  ];
-  const stdout = await new Promise<string>((resolve, reject) => {
-    const child = spawn("claude", args, { env, cwd: tmpdir(), stdio: ["pipe", "pipe", "pipe"] });
-    let out = "";
-    let err = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), 15 * 60 * 1000);
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (err += d));
-    child.on("error", (e) => {
-      clearTimeout(timer);
-      reject(e);
-    });
-    child.on("close", () => {
-      clearTimeout(timer);
-      resolve(out || err);
-    });
-    child.stdin.end(prompt);
-  });
+  const stdout = await runClaudeCode({ model: STATE_SUMMARY_MODEL, effort: "medium", system, prompt, schema: SCHEMA });
   const reply = readClaudeCodeOutput(stdout);
-  planUse.requests++;
-  planUse.listCost += reply.listCost;
-  planUse.inputTokens += reply.inputTokens;
-  planUse.outputTokens += reply.outputTokens;
-  Object.assign(planUse.windows, reply.windows);
+  countUse(reply);
   if (reply.summary) return reply.summary;
   if (reply.limit) throw new LimitReached(reply.error ?? "the plan's usage limit was reached");
   throw new Error(reply.error ?? stdout.slice(0, 300));
