@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -15,7 +16,11 @@ const plural = (n: number, one: string, many = `${one}s`) => `${number(n)} ${n =
 export async function generateMetadata({ params }: PageProps<"/members/[id]/works-with/[other]">): Promise<Metadata> {
   const { id, other } = await params;
   const data = validId(id) && validId(other) ? await getPair(id, other) : null;
-  return { title: data ? `${data.a.fullName} and ${data.b.fullName}` : "Members not found" };
+  return {
+    title: data ? `${data.a.fullName} and ${data.b.fullName}` : "Members not found",
+    description: data ? `${data.a.fullName} and ${data.b.fullName} side by side: the bills each signed on to for the other, and the roll calls where they voted differently.` : undefined,
+    ...addressed(`/members/${id}/works-with/${other}`),
+  };
 }
 
 export default function PairPage({ params }: PageProps<"/members/[id]/works-with/[other]">) {

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, anySet } from "@/lib/site";
 import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -6,10 +7,13 @@ import { HearingHits } from "@/components/hearing-hits";
 import { formatDay, ordinal } from "@/lib/format";
 import { getHearings, searchHearingList, searchHearings } from "@/lib/queries";
 
-export const metadata: Metadata = {
-  title: "Search committee hearings",
-  description: "Search what members of Congress and witnesses said at committee hearings, from the printed transcripts.",
-};
+export async function generateMetadata({ searchParams }: PageProps<"/hearings">): Promise<Metadata> {
+  return {
+    title: "Search committee hearings",
+    description: "Search what members of Congress and witnesses said at committee hearings, from the printed transcripts.",
+    ...addressed("/hearings", anySet(await searchParams, ["q", "who"])),
+  };
+}
 
 export default function HearingsPage({ searchParams }: PageProps<"/hearings">) {
   return (

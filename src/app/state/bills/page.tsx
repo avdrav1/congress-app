@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, anySet } from "@/lib/site";
 import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -7,10 +8,14 @@ import { readDistrict } from "@/lib/location";
 import { furthestStep } from "@/lib/state-facts";
 import { getLoadedStates, searchStateBills, STATE_BILLS_PER_PAGE, type StateBillStep } from "@/lib/state-queries";
 
-export const metadata: Metadata = {
-  title: "State bills",
-  description: "Browse and search the bills before the 50 state legislatures since 2021, by state, by words in the title or by bill number.",
-};
+/** Every search, state and later page is the one list with a choice made, so only the plain list is kept by search engines. */
+export async function generateMetadata({ searchParams }: PageProps<"/state/bills">): Promise<Metadata> {
+  return {
+    title: "State bills",
+    description: "Browse and search the bills before the 50 state legislatures since 2021, by state, by words in the title or by bill number.",
+    ...addressed("/state/bills", anySet(await searchParams, ["q", "state", "step", "kind", "page"])),
+  };
+}
 
 export default function StateBillsPage({ searchParams }: PageProps<"/state/bills">) {
   return (

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, anySet, clip, describe, TITLE_MAX } from "@/lib/site";
 import Form from "next/form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,10 +10,15 @@ import { getOmnibusOutline, searchProvisions } from "@/lib/queries";
 
 const validId = (id: string) => /^\d{1,3}-[a-z]{1,7}-\d{1,5}$/.test(id);
 
-export async function generateMetadata({ params }: PageProps<"/omnibus/[id]">): Promise<Metadata> {
-  const { id } = await params;
+export async function generateMetadata({ params, searchParams }: PageProps<"/omnibus/[id]">): Promise<Metadata> {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const outline = validId(id) ? await getOmnibusOutline(id) : null;
-  return { title: outline ? `Inside ${outline.law.title}` : "Law not found" };
+  if (!outline) return { title: "Law not found" };
+  return {
+    title: clip(`Inside ${outline.law.title}`, TITLE_MAX),
+    description: describe(`${clip(outline.law.title, 90)}, split into its parts and provisions, with a search across all of them`),
+    ...addressed(`/omnibus/${id}`, anySet(query, ["q", "part"])),
+  };
 }
 
 export default function LawPage(props: PageProps<"/omnibus/[id]">) {

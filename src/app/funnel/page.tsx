@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed } from "@/lib/site";
 import Link from "next/link";
 import { Suspense } from "react";
 import { StepBars } from "@/components/step-bars";
@@ -7,10 +8,16 @@ import { formatDay, ordinal } from "@/lib/format";
 import { share, STAGES, stoppedAt, type Tally } from "@/lib/funnel";
 import { getCongresses, getFunnel } from "@/lib/queries";
 
-export const metadata: Metadata = {
-  title: "How far bills get",
-  description: "Of the bills introduced in Congress, how many get past committee, pass a chamber and become law, by subject and by committee.",
-};
+/** Each Congress is its own count, so an earlier one keeps its own address. */
+export async function generateMetadata({ searchParams }: PageProps<"/funnel">): Promise<Metadata> {
+  const { congress } = await searchParams;
+  const n = typeof congress === "string" && /^\d{1,3}$/.test(congress) ? Number(congress) : null;
+  return {
+    title: n ? `How far bills got in the ${ordinal(n)} Congress` : "How far bills get",
+    description: "Of the bills introduced in Congress, how many get past committee, pass a chamber and become law, by subject and by committee.",
+    ...addressed(n ? `/funnel?congress=${n}` : "/funnel"),
+  };
+}
 
 export default function FunnelPage({ searchParams }: PageProps<"/funnel">) {
   return (

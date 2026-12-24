@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, anySet, clip, describe, TITLE_MAX } from "@/lib/site";
 import Form from "next/form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -10,10 +11,15 @@ import { getHearing, getHearingPassage, searchHearings } from "@/lib/queries";
 const validId = (id: string) => /^CHRG-\d+[hsj]hrg\d+$/.test(id);
 const number = (n: number) => n.toLocaleString("en-US");
 
-export async function generateMetadata({ params }: PageProps<"/hearings/[id]">): Promise<Metadata> {
-  const { id } = await params;
+export async function generateMetadata({ params, searchParams }: PageProps<"/hearings/[id]">): Promise<Metadata> {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const data = validId(id) ? await getHearing(id) : null;
-  return { title: data ? `Hearing: ${data.hearing.title}` : "Hearing not found" };
+  if (!data) return { title: "Hearing not found" };
+  return {
+    title: clip(`Hearing: ${data.hearing.title}`, TITLE_MAX),
+    description: describe(`Who spoke at the committee hearing "${clip(data.hearing.title, 90)}" and what they said, from the printed transcript`),
+    ...addressed(`/hearings/${id}`, anySet(query, ["q", "at"])),
+  };
 }
 
 export default function HearingPage(props: PageProps<"/hearings/[id]">) {

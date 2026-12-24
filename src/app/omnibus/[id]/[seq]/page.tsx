@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, clip, describe, TITLE_MAX } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -10,7 +11,12 @@ const valid = (id: string, seq: string) => /^\d{1,3}-[a-z]{1,7}-\d{1,5}$/.test(i
 export async function generateMetadata({ params }: PageProps<"/omnibus/[id]/[seq]">): Promise<Metadata> {
   const { id, seq } = await params;
   const provision = valid(id, seq) ? await getProvision(id, Number(seq)) : null;
-  return { title: provision ? `${provision.heading}, ${provision.bill.title}` : "Provision not found" };
+  if (!provision) return { title: "Provision not found" };
+  return {
+    title: clip(`${provision.heading}, ${provision.bill.title}`, TITLE_MAX),
+    description: describe(`The words of "${clip(provision.heading, 80)}" in ${clip(provision.bill.title, 60)}, and the bills that share its wording`),
+    ...addressed(`/omnibus/${id}/${Number(seq)}`),
+  };
 }
 
 export default function ProvisionPage({ params }: PageProps<"/omnibus/[id]/[seq]">) {

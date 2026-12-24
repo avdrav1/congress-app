@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -15,7 +16,11 @@ const number = (n: number) => n.toLocaleString("en-US");
 export async function generateMetadata({ params }: PageProps<"/bills/[id]/after">): Promise<Metadata> {
   const { id } = await params;
   const data = validId(id) ? await getLawAfter(id) : null;
-  return { title: data ? `After it became law: ${data.bill.lawType ?? "Public Law"} ${data.bill.lawNumber}` : "Law not found" };
+  return {
+    title: data ? `After it became law: ${data.bill.lawType ?? "Public Law"} ${data.bill.lawNumber}` : "Law not found",
+    description: data ? `What followed ${data.bill.lawType ?? "Public Law"} ${data.bill.lawNumber}: the agency rules that cite it, and money awarded under it by congressional district where that is tracked.` : undefined,
+    ...addressed(`/bills/${id}/after`),
+  };
 }
 
 export default function AfterPage({ params }: PageProps<"/bills/[id]/after">) {

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, anySet } from "@/lib/site";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BillRows } from "@/components/bill-rows";
@@ -13,10 +14,13 @@ import { readDistrict, readIssues, readStateDistricts } from "@/lib/location";
 import { getDigest, getHeadlines, getLatestWeek } from "@/lib/queries";
 import { getStateDigest } from "@/lib/state-queries";
 
-export const metadata: Metadata = {
-  title: "Weekly digest",
-  description: "What Congress did this week: how your members voted, what became law, and the bills that moved on the issues you follow.",
-};
+export async function generateMetadata({ searchParams }: PageProps<"/digest">): Promise<Metadata> {
+  return {
+    title: "Weekly digest",
+    description: "What Congress did this week: how your members voted, what became law, and the bills that moved on the issues you follow.",
+    ...addressed("/digest", anySet(await searchParams, ["week"])),
+  };
+}
 
 export default function DigestPage({ searchParams }: PageProps<"/digest">) {
   return (

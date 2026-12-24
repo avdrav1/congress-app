@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, stateBillMeta } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -16,7 +17,9 @@ const load = (id: string) => (validId(id) ? getStateBill(id) : null);
 export async function generateMetadata({ params }: PageProps<"/state/bills/[id]">): Promise<Metadata> {
   const { id } = await params;
   const bill = await load(id);
-  return { title: bill ? `${bill.identifier}, ${stateName(bill.state)}` : "Bill not found" };
+  if (!bill) return { title: "Bill not found" };
+  const plain = await getStatePlainSummary(bill.id);
+  return { ...stateBillMeta(bill, plain?.headline), ...addressed(`/state/bills/${id}`) };
 }
 
 export default function StateBillPage({ params }: PageProps<"/state/bills/[id]">) {

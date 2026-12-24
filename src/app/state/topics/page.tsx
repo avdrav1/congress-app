@@ -8,6 +8,7 @@ import { MIN_RECENT_BILLS, percentWords, RECENT_DAYS, topicRows } from "@/lib/st
 export const metadata: Metadata = {
   title: "What state legislatures are working on",
   description: "Bills in the current sessions of the state legislatures, counted by topic: how many were filed, in how many states, and how many passed.",
+  alternates: { canonical: "/state/topics" },
 };
 
 export default function StateTopicsPage() {

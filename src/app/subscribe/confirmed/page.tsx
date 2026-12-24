@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "Subscription confirmed" };
+export const metadata: Metadata = { title: "Subscription confirmed", robots: { index: false } };
 
 export default function Confirmed() {
   return (

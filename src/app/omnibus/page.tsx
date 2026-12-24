@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, anySet } from "@/lib/site";
 import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -6,10 +7,13 @@ import { ProvisionHits } from "@/components/provision-hits";
 import { billLabel, formatDay, ordinal } from "@/lib/format";
 import { getOmnibusLaws, searchProvisions } from "@/lib/queries";
 
-export const metadata: Metadata = {
-  title: "Inside the biggest laws",
-  description: "Search the largest laws Congress passes, section by section, and see which bills share their wording.",
-};
+export async function generateMetadata({ searchParams }: PageProps<"/omnibus">): Promise<Metadata> {
+  return {
+    title: "Inside the biggest laws",
+    description: "Search the largest laws Congress passes, section by section, and see which bills share their wording.",
+    ...addressed("/omnibus", anySet(await searchParams, ["q"])),
+  };
+}
 
 export default function OmnibusPage({ searchParams }: PageProps<"/omnibus">) {
   return (

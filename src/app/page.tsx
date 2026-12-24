@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BillRows } from "@/components/bill-rows";
@@ -12,6 +13,8 @@ import { getDistrictMembers, getHeadlines, getIssueBills, getLatestLaws, getLate
 import { chamberName, legislatorPath, stateDistrictLabel } from "@/lib/state-facts";
 import { getStateLatestVotesFor, getYourStateLegislators } from "@/lib/state-queries";
 import { clearDistrict } from "./actions";
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default function Home() {
   return (

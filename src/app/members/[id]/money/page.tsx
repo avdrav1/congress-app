@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -21,6 +22,7 @@ export async function generateMetadata({ params }: PageProps<"/members/[id]/mone
     description: data
       ? `Campaign money, lobbying on their bills, stock trades and work in Congress for ${data.member.fullName}, month by month.`
       : undefined,
+    ...addressed(`/members/${id}/money`),
   };
 }
 

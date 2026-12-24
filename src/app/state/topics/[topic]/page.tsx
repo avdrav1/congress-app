@@ -13,7 +13,7 @@ import { MIN_STATE_BILLS, percentWords, stateRows, stateTopic, timesWords, type 
 export async function generateMetadata({ params }: PageProps<"/state/topics/[topic]">): Promise<Metadata> {
   const topic = stateTopic((await params).topic);
   return topic
-    ? { title: `${topic.label} in state legislatures`, description: `Bills on ${topic.label.toLowerCase()} in the current sessions of the state legislatures, state by state.` }
+    ? { title: `${topic.label} in state legislatures`, description: `Bills on ${topic.label.toLowerCase()} in the current sessions of the state legislatures, state by state.`, alternates: { canonical: `/state/topics/${topic.slug}` } }
     : { title: "Topic not found" };
 }
 

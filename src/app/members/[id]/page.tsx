@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, memberMeta } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -17,7 +18,7 @@ const validId = (id: string) => /^[A-Z]\d{6}$/.test(id);
 export async function generateMetadata({ params }: PageProps<"/members/[id]">): Promise<Metadata> {
   const { id } = await params;
   const data = validId(id) ? await getMember(id) : null;
-  return { title: data ? data.member.fullName : "Member not found" };
+  return data ? { ...memberMeta(data.member), ...addressed(`/members/${id}`) } : { title: "Member not found" };
 }
 
 export default function MemberPage({ params }: PageProps<"/members/[id]">) {

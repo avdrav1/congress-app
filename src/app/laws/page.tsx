@@ -9,6 +9,7 @@ import { getDistrictSpending, getLawsAfter } from "@/lib/queries";
 export const metadata: Metadata = {
   title: "After a law passes",
   description: "Agency rules that cite recent laws, and money awarded under tracked laws in each congressional district.",
+  alternates: { canonical: "/laws" },
 };
 
 export default function LawsPage() {

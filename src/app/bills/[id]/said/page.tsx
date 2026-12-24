@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -12,7 +13,11 @@ const number = (n: number) => n.toLocaleString("en-US");
 export async function generateMetadata({ params }: PageProps<"/bills/[id]/said">): Promise<Metadata> {
   const { id } = await params;
   const data = validId(id) ? await getBillSaid(id) : null;
-  return { title: data ? `What members said: ${billLabel(data.bill.type, data.bill.number)}` : "Bill not found" };
+  return {
+    title: data ? `What members said: ${billLabel(data.bill.type, data.bill.number)}` : "Bill not found",
+    description: data ? `What members of Congress said on the floor about ${billLabel(data.bill.type, data.bill.number)}, in their own words, beside how each voted on it.` : undefined,
+    ...addressed(`/bills/${id}/said`),
+  };
 }
 
 export default function BillSaidPage({ params }: PageProps<"/bills/[id]/said">) {

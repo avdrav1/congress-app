@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -17,6 +18,7 @@ export async function generateMetadata({ params }: PageProps<"/members/[id]/said
   return {
     title: data ? `What ${data.member.fullName} said and how they voted` : "Member not found",
     description: data ? `${data.member.fullName}'s own words on the floor about bills, beside their votes on the same bills.` : undefined,
+    ...addressed(`/members/${id}/said`),
   };
 }
 

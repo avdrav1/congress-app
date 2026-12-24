@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, voteMeta } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -17,7 +18,7 @@ export async function generateMetadata({ params }: PageProps<"/votes/[id]">): Pr
   const { id } = await params;
   const vote = validId(id) ? await getVote(id) : null;
   if (!vote) return { title: "Vote not found" };
-  return { title: `${vote.chamber === "HOUSE" ? "House" : "Senate"} vote ${vote.rollNumber}: ${vote.question}` };
+  return { ...voteMeta(vote), ...addressed(`/votes/${id}`) };
 }
 
 export default function VotePage({ params }: PageProps<"/votes/[id]">) {

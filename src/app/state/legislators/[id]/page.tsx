@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed, legislatorMeta } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -13,7 +14,7 @@ const load = (id: string) => (validId(id) ? getStateLegislator(`ocd-person/${id}
 export async function generateMetadata({ params }: PageProps<"/state/legislators/[id]">): Promise<Metadata> {
   const { id } = await params;
   const data = await load(id);
-  return { title: data ? data.legislator.name : "Legislator not found" };
+  return data ? { ...legislatorMeta(data.legislator, data.legislator.legislature), ...addressed(`/state/legislators/${id}`) } : { title: "Legislator not found" };
 }
 
 export default function StateLegislatorPage({ params }: PageProps<"/state/legislators/[id]">) {

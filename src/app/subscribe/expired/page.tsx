@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "Link not recognised" };
+export const metadata: Metadata = { title: "Link not recognised", robots: { index: false } };
 
 export default function Expired() {
   return (

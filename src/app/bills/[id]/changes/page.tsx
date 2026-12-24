@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed } from "@/lib/site";
 import Form from "next/form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,6 +16,8 @@ export async function generateMetadata({ params }: PageProps<"/bills/[id]/change
   return {
     title: bill ? `What changed in ${billLabel(bill.type, bill.number)}` : "Bill not found",
     description: bill ? `The wording of ${bill.title}, compared between two of its published versions.` : undefined,
+    // Every pair of versions is the same page with a different choice made.
+    ...addressed(`/bills/${id}/changes`),
   };
 }
 

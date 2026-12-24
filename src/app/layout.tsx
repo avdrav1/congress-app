@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { siteUrl } from "@/lib/site";
 import { Bricolage_Grotesque, Source_Serif_4 } from "next/font/google";
 import Link from "next/link";
 import { CallCenter } from "@/components/call-center";
@@ -20,7 +21,8 @@ const body = Source_Serif_4({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Suffragia", template: "%s | Suffragia" },
+  metadataBase: new URL(siteUrl()),
+  title: { default: "Suffragia: how your members of Congress voted", template: "%s | Suffragia" },
   description: "Find your representative and senators, and see how they voted, in plain English from the official record.",
 };
 

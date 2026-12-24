@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { addressed } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -11,7 +12,11 @@ const number = (n: number) => n.toLocaleString("en-US");
 export async function generateMetadata({ params }: PageProps<"/members/[id]/hearings">): Promise<Metadata> {
   const { id } = await params;
   const data = validId(id) ? await getMemberHearings(id) : null;
-  return { title: data ? `${data.member.fullName} at committee hearings` : "Member not found" };
+  return {
+    title: data ? `${data.member.fullName} at committee hearings` : "Member not found",
+    description: data ? `The committee hearings whose printed transcript lists ${data.member.fullName} as present or records them speaking.` : undefined,
+    ...addressed(`/members/${id}/hearings`),
+  };
 }
 
 export default function MemberHearingsPage({ params }: PageProps<"/members/[id]/hearings">) {
