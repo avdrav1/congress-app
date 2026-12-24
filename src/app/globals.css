@@ -187,7 +187,10 @@ td.cast { width: 9rem; }
 .points li { margin-bottom: var(--space-sm); }
 .points li::marker { color: var(--color-muted); }
 .stack-gap > * + * { margin-top: var(--space-lg); }
-.site-nav__links { display: flex; gap: var(--space-lg); }
+/* The links wrap at any width where they do not fit beside the name: eight of them need about 60rem. */
+.site-nav .container { flex-wrap: wrap; row-gap: 0; }
+.site-nav__links { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
+@media (max-width: 64rem) { .site-nav .container { padding-block: var(--space-sm); } }
 
 /* Phase 2 additions: version comparison and the bill funnel */
 .field select { width: 100%; min-height: var(--control-height); padding: 0 var(--space-md); border: var(--rule-hair) solid var(--color-rule-2); border-radius: 0; background: var(--color-paper); color: var(--color-ink); font-family: var(--font-display); font-variation-settings: "opsz" 12; font-size: var(--text-md); }
@@ -246,8 +249,8 @@ mark { background: color-mix(in oklab, var(--color-accent) 22%, transparent); co
 @media (max-width: 40rem) {
   .provision li { padding-left: calc(min(var(--d, 0), 6) * 0.5rem); }
   .outline li .meta { white-space: normal; display: block; margin-left: 0; }
-  .site-nav .container { flex-wrap: wrap; row-gap: 0; padding-block: var(--space-sm); }
-  .site-nav__links { flex-wrap: wrap; column-gap: var(--space-md); row-gap: var(--space-xs); }
+  .site-nav .container { padding-block: var(--space-sm); }
+  .site-nav__links { column-gap: var(--space-md); }
 }
 
 /* Phase 3: money and timing */
