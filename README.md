@@ -100,7 +100,8 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/state/bills` | Browse and search state bills: `?q=` words in a title or a bill number, `?state=GA` (or `all`), `?step=passed` or `law`, `?kind=all` to include resolutions, `?page=N` |
 | `/state/bills/[id]` | A state bill: how far it got, its topic, sponsors, floor votes (and how your own state legislators voted), actions |
 | `/sitemap.xml`, `/sitemaps/[name].xml`, `/robots.txt` | For search engines: the list of sitemap files, each file, and what crawlers may fetch |
-| `/state/topics` | Bills in the current sessions of the state legislatures counted by topic: filed, in how many legislatures, passed a chamber, became law |
+| `/state/topics` | Bills in the current sessions of the state legislatures counted by topic, as bars and a table: filed, in how many legislatures, passed a chamber, became law; and a list of the states |
+| `/state/[state]` | One legislature topic by topic (`/state/oh`): the share of its bills on each, as bars with a tick for the middle state, and a table. Two lower-case letters; anything else is a 404 |
 | `/state/topics/[topic]` | One topic state by state, as a map and a table: its share of each legislature's bills against the middle state, and the latest bills and laws on it |
 
 The district and the chosen issues are kept in cookies, with a random id set the first time a visitor opens a call card (see below). There are no accounts.

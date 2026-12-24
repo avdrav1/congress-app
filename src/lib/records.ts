@@ -3,6 +3,7 @@
  * does not exist can be answered with a real 404 before the page starts.
  * Pure; the database check is in src/proxy.ts.
  */
+import { STATE_NAMES } from "./format";
 import { stateTopic } from "./state-topics";
 
 export type RecordKind = "member" | "bill" | "vote" | "hearing" | "omnibus" | "provision" | "stateBill" | "stateLegislator";
@@ -42,6 +43,8 @@ export function recordsFor(pathname: string): RecordRef[] {
   if (a === "state" && b === "bills" && c) return one(STATE_BILL.test(c), "stateBill", c);
   if (a === "state" && b === "legislators" && c) return one(PERSON.test(c), "stateLegislator", `ocd-person/${c}`);
   if (a === "state" && b === "topics" && c) return stateTopic(c) ? [] : ["missing"];
+  // A state's own page: two lower-case letters of a state on record. The lists beside it are judged above or not at all.
+  if (a === "state" && b && c === undefined && !["bills", "legislators", "topics"].includes(b)) return /^[a-z]{2}$/.test(b) && STATE_NAMES[b.toUpperCase()] ? [] : ["missing"];
   return [];
 }
 

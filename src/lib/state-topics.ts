@@ -297,3 +297,71 @@ export function timesWords(times: number): string {
   if (times < 0.05) return "far below the usual share";
   return `${(Math.round(times * 10) / 10).toString()} times the usual share`;
 }
+
+/* ---------- One state ---------- */
+
+/** One topic in one state, beside the middle state. */
+export interface StateTopicRow {
+  topic: StateTopic;
+  filed: number;
+  /** Share of the state's sorted bills; null when the state has too few. */
+  share: number | null;
+  /** The same share in the middle state; null when no state has enough bills. */
+  middle: number | null;
+  times: number | null;
+  passed: number;
+  law: number;
+}
+
+export interface StateTopics {
+  /** False when the state has no bills in a current session or is not sorted far enough to count. */
+  counted: boolean;
+  /** One row per topic, the most bills first; "other" last. Empty when the state is not counted. */
+  rows: StateTopicRow[];
+  /** The state's sorted bills, and how many of them passed a chamber, became law, or were introduced lately. */
+  all: number;
+  passed: number;
+  law: number;
+  recent: number;
+  coverage: Coverage;
+}
+
+/** Everything a state is working on, topic by topic, each beside the middle state's share. */
+export function topicsOfState(cells: TopicCell[], state: string): StateTopics {
+  const cover = coverage(cells);
+  if (!cover.counted.includes(state)) return { counted: false, rows: [], all: 0, passed: 0, law: 0, recent: 0, coverage: cover };
+  const mine = cells.filter((c) => c.topic && c.state === state);
+  const sum = (f: (c: TopicCell) => number) => mine.reduce((n, c) => n + f(c), 0);
+  const rows = STATE_TOPICS.map((topic) => {
+    const { rows: states, middle } = stateRows(cells, topic.slug);
+    const r = states.find((s) => s.state === state);
+    return { topic, filed: r?.filed ?? 0, share: r?.share ?? null, middle, times: r?.times ?? null, passed: r?.passed ?? 0, law: r?.law ?? 0 };
+  }).sort((a, b) => Number(a.topic.slug === OTHER) - Number(b.topic.slug === OTHER) || b.filed - a.filed || a.topic.label.localeCompare(b.topic.label));
+  return { counted: true, rows, all: sum((c) => c.filed), passed: sum((c) => c.passed), law: sum((c) => c.law), recent: sum((c) => c.recent), coverage: cover };
+}
+
+/** A topic stands out only with at least this many bills behind it: three bills in a small state can be several times the usual share. */
+export const MIN_STANDOUT_BILLS = 10;
+const STANDOUT_TIMES = 1.25;
+
+/** The topics a state files on well above the usual share, the furthest above first. "Local and other" is never one. */
+export function standouts(rows: StateTopicRow[], most = 3): StateTopicRow[] {
+  return rows
+    .filter((r) => r.topic.slug !== OTHER && r.filed >= MIN_STANDOUT_BILLS && r.times !== null && r.times > STANDOUT_TIMES)
+    .sort((a, b) => b.times! - a.times! || b.filed - a.filed)
+    .slice(0, most);
+}
+
+/** Where a bar chart's scale ends: the first round figure (1, 2, 2.5 or 5 times a power of ten) at or above the largest value. */
+export function roundEnd(top: number): number {
+  if (!(top > 0)) return 1;
+  const power = 10 ** Math.floor(Math.log10(top));
+  for (const step of [1, 2, 2.5, 5, 10]) if (step * power >= top * (1 - 1e-9)) return step * power;
+  return 10 * power;
+}
+
+/** A topic's name for the middle of a sentence: only its first letter is lowered, so "Native American affairs" keeps its capitals. */
+export const topicInWords = (t: StateTopic) => t.label.charAt(0).toLowerCase() + t.label.slice(1);
+
+/** A state's address on this site: its two letters in lower case. */
+export const statePath = (state: string) => `/state/${state.toLowerCase()}`;

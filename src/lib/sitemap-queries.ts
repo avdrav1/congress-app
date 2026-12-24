@@ -2,7 +2,8 @@
 import { db } from "./db";
 import { SITEMAP_CHUNK, type SitemapCounts, type SitemapEntry, type SitemapKind } from "./sitemap";
 import { legislatorPath } from "./state-facts";
-import { STATE_TOPICS } from "./state-topics";
+import { getStateTopicCells } from "./state-queries";
+import { coverage, statePath, STATE_TOPICS } from "./state-topics";
 
 /**
  * State bills are listed only when there is something on the page to read: the
@@ -32,10 +33,12 @@ export async function sitemapEntries(kind: SitemapKind, chunk: number): Promise<
   const skip = chunk * SITEMAP_CHUNK;
   switch (kind) {
     case "pages": {
-      const laws = await db.provision.findMany({ distinct: ["billId"], select: { billId: true }, orderBy: { billId: "asc" } });
+      const [laws, cells] = await Promise.all([db.provision.findMany({ distinct: ["billId"], select: { billId: true }, orderBy: { billId: "asc" } }), getStateTopicCells()]);
       return [
         ...STATIC_PAGES.map((path) => ({ path })),
         ...STATE_TOPICS.map((t) => ({ path: `/state/topics/${t.slug}` })),
+        // A state's page is listed once its bills are counted; before that it has nothing to read.
+        ...coverage(cells).counted.map((s) => ({ path: statePath(s) })),
         ...laws.map((l) => ({ path: `/omnibus/${l.billId}` })),
       ];
     }

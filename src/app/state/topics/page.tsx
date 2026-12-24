@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { TopicBars } from "@/components/topic-bars";
 import { TopicNote } from "@/components/topic-note";
+import { stateName } from "@/lib/format";
+import { readDistrict } from "@/lib/location";
 import { getStateTopicCells } from "@/lib/state-queries";
-import { MIN_RECENT_BILLS, percentWords, RECENT_DAYS, topicRows } from "@/lib/state-topics";
+import { MIN_RECENT_BILLS, percentWords, RECENT_DAYS, roundEnd, statePath, topicRows } from "@/lib/state-topics";
 
 export const metadata: Metadata = {
   title: "What state legislatures are working on",
@@ -22,8 +25,11 @@ export default function StateTopicsPage() {
 const number = (n: number) => n.toLocaleString("en-US");
 
 async function Topics() {
-  const { rows, sorted, recent, coverage } = topicRows(await getStateTopicCells());
+  const [cells, district] = await Promise.all([getStateTopicCells(), readDistrict()]);
+  const { rows, sorted, recent, coverage } = topicRows(cells);
   const lately = recent >= MIN_RECENT_BILLS;
+  const end = roundEnd(Math.max(...rows.map((r) => r.filed), 0));
+  const yours = district && coverage.counted.includes(district.state) ? district.state : null;
   return (
     <>
       <section className="section section--first">
@@ -36,6 +42,12 @@ async function Topics() {
             </p>
           </div>
           <p className="source label">
+            {yours && (
+              <>
+                <Link href={statePath(yours)}>What the {stateName(yours)} legislature is working on</Link>
+                {" · "}
+              </>
+            )}
             <Link href="/state/bills">Search state bills by title or number</Link>
           </p>
         </div>
@@ -54,6 +66,22 @@ async function Topics() {
                   {lately ? ` ${number(recent)} of them were introduced in the last ${RECENT_DAYS} days.` : ""}
                 </p>
               </div>
+              <TopicBars
+                rows={rows.map((r) => ({
+                  key: r.topic.slug,
+                  name: r.topic.label,
+                  href: `/state/topics/${r.topic.slug}`,
+                  filed: r.filed,
+                  passed: r.passed,
+                  law: r.law,
+                  fig: `${number(r.filed)} filed${r.filed ? `, ${percentWords(r.law / r.filed)} became law` : ""}`,
+                  says: `${number(r.filed)} bills filed, ${number(r.passed)} passed a chamber, ${number(r.law)} became law`,
+                }))}
+                end={end}
+                axis="Bills"
+                ticks={["0", number(end / 2), number(end)]}
+                label="Bills filed, passed and made law, by topic"
+              />
               <div className="table-wrap">
                 <table className="stack">
                   <thead>
@@ -104,6 +132,26 @@ async function Topics() {
           <TopicNote coverage={coverage} />
         </div>
       </section>
+
+      {coverage.counted.length > 0 && (
+        <section className="section">
+          <div className="container opens">
+            <div className="head">
+              <h2>By state</h2>
+              <p className="lead">Choose a legislature to see what it is working on, topic by topic, beside the other states.</p>
+            </div>
+            <ul className="statelist">
+              {[...coverage.counted]
+                .sort((a, b) => stateName(a).localeCompare(stateName(b)))
+                .map((s) => (
+                  <li key={s}>
+                    <Link href={statePath(s)}>{stateName(s)}</Link>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        </section>
+      )}
     </>
   );
 }

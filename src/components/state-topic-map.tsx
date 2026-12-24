@@ -1,7 +1,7 @@
 import map from "@/data/state-shapes.json";
 import { stateName } from "@/lib/format";
 import { shadeBreaks, shadeOf } from "@/lib/law-facts";
-import { percentWords, type StateRow } from "@/lib/state-topics";
+import { percentWords, statePath, type StateRow } from "@/lib/state-topics";
 
 const shapes = map.shapes as Record<string, string>;
 /** Too small to see on the drawing, or not on it at all: shown as squares beside it. */
@@ -12,8 +12,9 @@ const number = (n: number) => n.toLocaleString("en-US");
  * A topic's share of each legislature's bills, drawn by state: the larger the
  * share, the darker the state. One hue, pale to dark, with about the same
  * number of states in each shade. Hovering a state names it and gives its
- * figures; the table under the map carries them all, so nothing depends on
- * colour alone.
+ * figures, and choosing a counted state opens its page. The table under the
+ * map carries the same figures and links, so nothing depends on colour alone
+ * and the keyboard goes through the table, not the map.
  */
 export function StateTopicMap({ rows, label, highlight }: { rows: StateRow[]; label: string; highlight?: string | null }) {
   const by = new Map(rows.map((r) => [r.state, r]));
@@ -45,18 +46,27 @@ export function StateTopicMap({ rows, label, highlight }: { rows: StateRow[]; la
         role="img"
         aria-label={`Map of the United States by state, shaded by the share of each legislature's bills that are on ${label}. ${shaded} legislatures are shaded. The table on this page lists the figures.`}
       >
-        {order.map((state) => (
-          <path key={state} d={shapes[state]} className={tone(state)}>
-            <title>{tip(state)}</title>
-          </path>
-        ))}
+        {order.map((state) => {
+          const shape = (
+            <path key={state} d={shapes[state]} className={tone(state)}>
+              <title>{tip(state)}</title>
+            </path>
+          );
+          return by.has(state) ? (
+            <a key={state} href={statePath(state)} tabIndex={-1} aria-hidden="true">
+              {shape}
+            </a>
+          ) : (
+            shape
+          );
+        })}
       </svg>
       {beside.length > 0 && (
         <ul className="map__beside label">
           {beside.map((state) => (
             <li key={state} title={tip(state)}>
               <span className={`map__swatch ${tone(state)}`} aria-hidden="true" />
-              {stateName(state)}
+              <a href={statePath(state)}>{stateName(state)}</a>
               <span className="meta">{share(state) !== null ? percentWords(share(state)!) : "too few bills"}</span>
             </li>
           ))}

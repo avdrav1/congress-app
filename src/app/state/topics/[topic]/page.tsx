@@ -8,12 +8,12 @@ import { formatDay, stateName } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
 import { furthestStep } from "@/lib/state-facts";
 import { getStateTopicBills, getStateTopicCells } from "@/lib/state-queries";
-import { MIN_STATE_BILLS, percentWords, stateRows, stateTopic, timesWords, type StateRow } from "@/lib/state-topics";
+import { MIN_STATE_BILLS, percentWords, stateRows, statePath, stateTopic, timesWords, topicInWords, type StateRow } from "@/lib/state-topics";
 
 export async function generateMetadata({ params }: PageProps<"/state/topics/[topic]">): Promise<Metadata> {
   const topic = stateTopic((await params).topic);
   return topic
-    ? { title: `${topic.label} in state legislatures`, description: `Bills on ${topic.label.toLowerCase()} in the current sessions of the state legislatures, state by state.`, alternates: { canonical: `/state/topics/${topic.slug}` } }
+    ? { title: `${topic.label} in state legislatures`, description: `Bills on ${topicInWords(topic)} in the current sessions of the state legislatures, state by state.`, alternates: { canonical: `/state/topics/${topic.slug}` } }
     : { title: "Topic not found" };
 }
 
@@ -63,7 +63,7 @@ async function Topic({ params }: Pick<PageProps<"/state/topics/[topic]">, "param
   if (!topic) notFound();
   const [cells, moved, laws, district] = await Promise.all([getStateTopicCells(), getStateTopicBills(topic.slug, false), getStateTopicBills(topic.slug, true), readDistrict()]);
   const { rows, middle, total, coverage } = stateRows(cells, topic.slug);
-  const label = topic.label.toLowerCase();
+  const label = topicInWords(topic);
   const mine = district ? rows.find((r) => r.state === district.state) : undefined;
 
   return (
@@ -109,7 +109,11 @@ async function Topic({ params }: Pick<PageProps<"/state/topics/[topic]">, "param
               {middle !== null ? ` In the middle state it is ${percentWords(middle)}.` : ""}
             </p>
           </div>
-          {mine && <p className="gist">{yours(mine, label)}</p>}
+          {mine && (
+            <p className="gist">
+              {yours(mine, label)} <Link href={statePath(mine.state)}>All of {stateName(mine.state)}&rsquo;s topics</Link>
+            </p>
+          )}
           {rows.some((r) => r.share) && <StateTopicMap rows={rows} label={label} highlight={district?.state} />}
           {rows.length ? (
             <div className="table-wrap">
@@ -128,7 +132,7 @@ async function Topic({ params }: Pick<PageProps<"/state/topics/[topic]">, "param
                   {rows.map((r) => (
                     <tr key={r.state}>
                       <th scope="row" className="what">
-                        {stateName(r.state)}
+                        <Link href={statePath(r.state)}>{stateName(r.state)}</Link>
                       </th>
                       <td className="figure" data-label="Bills on this topic">
                         {number(r.filed)} <span className="meta">of {number(r.all)}</span>

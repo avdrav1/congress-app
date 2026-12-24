@@ -116,13 +116,13 @@ describe("which record an address is for", () => {
   });
 
   it("knows an address is missing from its shape alone, without a lookup", () => {
-    for (const path of ["/members/nonsense", "/members/P000197/works-with/nope", "/bills/hr1", "/votes/119-x-2-1", "/hearings/CHRG-1", "/omnibus/119-hr-1/abc", "/state/bills/GA-1", "/state/legislators/123", "/state/topics/sports", "/members/%E0%A4%A"]) {
+    for (const path of ["/members/nonsense", "/members/P000197/works-with/nope", "/bills/hr1", "/votes/119-x-2-1", "/hearings/CHRG-1", "/omnibus/119-hr-1/abc", "/state/bills/GA-1", "/state/legislators/123", "/state/topics/sports", "/state/zz", "/state/OH", "/state/ohio", "/members/%E0%A4%A"]) {
       expect(recordsFor(path), path).toContain("missing");
     }
   });
 
   it("leaves lists, topics that exist and other pages alone", () => {
-    for (const path of ["/", "/funnel", "/state/bills", "/state/topics", "/state/topics/health", "/hearings", "/omnibus", "/digest"]) expect(recordsFor(path), path).toEqual([]);
+    for (const path of ["/", "/funnel", "/state/bills", "/state/topics", "/state/topics/health", "/state/oh", "/state/dc", "/hearings", "/omnibus", "/digest"]) expect(recordsFor(path), path).toEqual([]);
   });
 });
 

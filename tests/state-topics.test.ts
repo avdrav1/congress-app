@@ -4,6 +4,7 @@ import { ISSUES } from "../src/lib/issues";
 import {
   coverage, median, MIN_RECENT_BILLS, MIN_STATE_BILLS, OTHER, percentWords, portion, readBillLines, readTopics, STATE_TOPICS, stateRows, stateTopic, timesWords,
   TITLE_MAX, TOPIC_SCHEMA, topicPrompt, topicRows, topicSystemPrompt, type TopicCell,
+  MIN_STANDOUT_BILLS, roundEnd, standouts, statePath, topicsOfState,
 } from "../src/lib/state-topics";
 
 const cell = (state: string, topic: string | null, filed: number, more: Partial<TopicCell> = {}): TopicCell => ({ state, topic, filed, recent: 0, passed: 0, law: 0, ...more });
@@ -159,5 +160,56 @@ describe("counting topics", () => {
     const { rows, middle } = stateRows([cell("GA", "taxes", 100), cell("NY", "taxes", 100), cell("TX", "health", 60), cell("TX", "taxes", 40)], "health");
     expect(middle).toBe(0);
     expect(rows[0]).toMatchObject({ state: "TX", times: null });
+  });
+});
+
+describe("one state's topics", () => {
+  // Three states of 100 bills each. Health is 40%, 20% and 10% of them, so the middle state is at 20%.
+  const cells = [
+    cell("OH", "health", 40, { passed: 10, law: 4, recent: 6 }), cell("OH", "taxes", 55, { passed: 5, law: 1 }), cell("OH", OTHER, 5),
+    cell("TX", "health", 20), cell("TX", "taxes", 80),
+    cell("VT", "health", 10), cell("VT", "taxes", 90),
+    cell("WY", "health", 3), cell("WY", null, 60),
+  ];
+
+  it("sets each topic beside the middle state and adds the state up", () => {
+    const oh = topicsOfState(cells, "OH");
+    expect(oh.counted).toBe(true);
+    expect([oh.all, oh.passed, oh.law, oh.recent]).toEqual([100, 15, 5, 6]);
+    expect(oh.rows.length).toBe(STATE_TOPICS.length);
+    expect(oh.rows.slice(0, 2).map((r) => r.topic.slug)).toEqual(["taxes", "health"]);
+    expect(oh.rows.at(-1)!.topic.slug).toBe(OTHER);
+    const health = oh.rows.find((r) => r.topic.slug === "health")!;
+    expect(health).toMatchObject({ filed: 40, share: 0.4, middle: 0.2, times: 2, passed: 10, law: 4 });
+    expect(oh.rows.find((r) => r.topic.slug === "housing")).toMatchObject({ filed: 0, share: 0, passed: 0 });
+  });
+
+  it("does not count a state that is not sorted far enough, or has no bills", () => {
+    expect(topicsOfState(cells, "WY")).toMatchObject({ counted: false, rows: [], all: 0 });
+    expect(topicsOfState(cells, "ZZ").counted).toBe(false);
+  });
+
+  it("names the topics well above the usual share, but never on a handful of bills", () => {
+    const oh = topicsOfState(cells, "OH");
+    expect(standouts(oh.rows).map((r) => r.topic.slug)).toEqual(["health"]);
+    expect(standouts(topicsOfState(cells, "TX").rows)).toEqual([]);
+    const few = oh.rows.map((r) => (r.topic.slug === "health" ? { ...r, filed: MIN_STANDOUT_BILLS - 1 } : r));
+    expect(standouts(few)).toEqual([]);
+    const other = oh.rows.map((r) => (r.topic.slug === OTHER ? { ...r, filed: 50, times: 9 } : r));
+    expect(standouts(other).map((r) => r.topic.slug)).toEqual(["health"]);
+  });
+
+  it("ends a chart's scale on a round figure that no bar passes", () => {
+    expect(roundEnd(0)).toBe(1);
+    expect(roundEnd(17_300)).toBe(20_000);
+    expect(roundEnd(20_000)).toBe(20_000);
+    expect(roundEnd(2_100)).toBe(2_500);
+    expect(roundEnd(0.4)).toBeCloseTo(0.5);
+    expect(roundEnd(0.07)).toBeCloseTo(0.1);
+    expect(roundEnd(6)).toBe(10);
+  });
+
+  it("addresses a state by its two letters in lower case", () => {
+    expect(statePath("OH")).toBe("/state/oh");
   });
 });

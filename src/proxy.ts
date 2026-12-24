@@ -72,5 +72,6 @@ export const config = {
     "/state/bills/:path+",
     "/state/legislators/:path+",
     "/state/topics/:path+",
+    "/state/:state",
   ],
 };
