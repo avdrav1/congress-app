@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { billLabel, formatDay, ordinal, roleLabel, seatLabel } from "@/lib/format";
-import { amountRange, dollars, GIVER_KINDS, TRADE_OWNERS, tradeKind } from "@/lib/money";
+import { MoneyStrips } from "@/components/money-strips";
+import { amountRange, buildStrips, dollars, GIVER_KINDS, TRADE_OWNERS, tradeKind } from "@/lib/money";
 import { getMemberMoney, TRADE_WINDOW_DAYS } from "@/lib/queries";
 
 const validId = (id: string) => /^[A-Z]\d{6}$/.test(id);
@@ -105,6 +106,7 @@ async function Money({ params }: { params: Promise<{ id: string }> }) {
               months at a time.
             </p>
           </div>
+          <MoneyStrips timeline={timeline} strips={buildStrips(timeline, house)} />
           <div className="table-wrap">
             <table className="stack months">
               <thead>

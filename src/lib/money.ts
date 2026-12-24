@@ -138,3 +138,81 @@ export function countNear(day: Date, events: Date[], days: number): number {
   const span = days * 86_400_000;
   return events.filter((e) => Math.abs(e.getTime() - day.getTime()) <= span).length;
 }
+
+/* ---------- The calendar drawn as strips ---------- */
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+export interface StripCell {
+  /** How many months the cell covers: 1, or up to 3 for a quarter's lobbying reports. */
+  span: number;
+  /** Null where the record is not loaded. */
+  value: number | null;
+  /** Height of the bar as a share of the strip's tallest, 0 to 1. */
+  height: number;
+  /** "March 2025" or "January to March 2025". */
+  when: string;
+}
+
+export interface Strip {
+  key: "given" | "votes" | "introduced" | "reported" | "trades" | "lobbying";
+  label: string;
+  /** The tallest bar's value; 0 when the strip is empty. */
+  peak: number;
+  /** When the tallest bar falls; the first such month where several tie. */
+  peakWhen: string | null;
+  cells: StripCell[];
+}
+
+/**
+ * The month-by-month calendar as one strip per kind of record, every strip on
+ * the same months so that timing can be read down the page. Each strip is
+ * scaled to its own tallest bar: the strips share dates, not units. Money
+ * handed back in a month (a negative sum) is drawn as nothing.
+ */
+export function buildStrips(timeline: TimelineMonth[], house: boolean): Strip[] {
+  const monthly = (key: Strip["key"], label: string, of: (t: TimelineMonth) => number): Strip => {
+    const values = timeline.map((t) => Math.max(0, of(t)));
+    const peak = Math.max(0, ...values);
+    const at = peak > 0 ? values.indexOf(peak) : -1;
+    return {
+      key,
+      label,
+      peak,
+      peakWhen: at >= 0 ? `${MONTH_NAMES[timeline[at].month - 1]} ${timeline[at].year}` : null,
+      cells: timeline.map((t, i) => ({ span: 1, value: of(t), height: peak ? values[i] / peak : 0, when: `${MONTH_NAMES[t.month - 1]} ${t.year}` })),
+    };
+  };
+  // Lobbying reports cover a quarter, so one bar spans the months of that quarter that are on the calendar.
+  const quarters: { months: TimelineMonth[] }[] = [];
+  for (const t of timeline) {
+    const last = quarters[quarters.length - 1];
+    if (last && last.months[0].year === t.year && last.months[0].quarter === t.quarter) last.months.push(t);
+    else quarters.push({ months: [t] });
+  }
+  const lobbyPeak = Math.max(0, ...timeline.map((t) => t.lobbying ?? 0));
+  const peakQuarter = lobbyPeak > 0 ? quarters.find((q) => q.months[0].lobbying === lobbyPeak) : undefined;
+  const quarterWhen = (q: { months: TimelineMonth[] }) => {
+    const first = q.months[0];
+    const start = (first.quarter - 1) * 3;
+    return `${MONTH_NAMES[start]} to ${MONTH_NAMES[start + 2]} ${first.year}`;
+  };
+  const lobbying: Strip = {
+    key: "lobbying",
+    label: "Lobbying reports naming their bills, by quarter",
+    peak: lobbyPeak,
+    peakWhen: peakQuarter ? quarterWhen(peakQuarter) : null,
+    cells: quarters.map((q) => {
+      const value = q.months[0].lobbying;
+      return { span: q.months.length, value, height: lobbyPeak && value ? value / lobbyPeak : 0, when: quarterWhen(q) };
+    }),
+  };
+  return [
+    monthly("given", "Given by PACs and committees", (t) => t.given),
+    monthly("votes", "Votes cast", (t) => t.votes),
+    monthly("introduced", "Bills introduced", (t) => t.introduced),
+    monthly("reported", "Bills reported by their committees", (t) => t.reported),
+    ...(house ? [monthly("trades", "Trades reported", (t) => t.trades)] : []),
+    lobbying,
+  ];
+}
