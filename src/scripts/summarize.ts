@@ -60,12 +60,14 @@ async function main() {
   });
   const todo = bills
     .map((b) => ({ bill: b, version: latestVersion(b.versions) }))
-    .filter((x) => x.version && (only || (redo ? !!x.bill.plain : x.bill.plain?.textUrl !== x.version.url)))
-    .slice(0, limit);
-  console.log(`${todo.length} bill(s) to summarize with ${SUMMARY_MODEL}${dryRun ? " (dry run)" : ""}`);
+    .filter((x) => x.version && (only || (redo ? !!x.bill.plain : x.bill.plain?.textUrl !== x.version.url)));
+  console.log(`${todo.length} bill(s) without a summary of their latest text; writing up to ${limit} with ${SUMMARY_MODEL}${dryRun ? " (dry run)" : ""}`);
 
   const client = dryRun ? null : new Anthropic();
   const stats = { written: 0, checked: 0, corrected: 0, tooLong: 0, noText: 0, declined: 0, failed: 0 };
+  // The limit counts bills sent to the model. A bill skipped for its length or missing text does not use
+  // one up, or the same skipped bills would fill every run and nothing newer would be written.
+  let sent = 0;
   const one = async ({ bill, version }: (typeof todo)[number]) => {
     const label = billLabel(bill.type, bill.number);
     const v = version!;
@@ -81,6 +83,8 @@ async function main() {
       console.log(`  ${label}: skipped, ${text.length.toLocaleString()} characters is over the ${maxChars.toLocaleString()} limit`);
       return;
     }
+    if (sent >= limit) return;
+    sent++;
     if (!client) {
       console.log(`  ${label}: would summarize "${v.type}", ${text.length.toLocaleString()} characters`);
       return;
@@ -118,7 +122,7 @@ async function main() {
   };
   // A few at a time: each worker takes the next bill until none are left.
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(workers, todo.length) }, async () => { while (next < todo.length) await one(todo[next++]); }));
+  await Promise.all(Array.from({ length: Math.min(workers, todo.length) }, async () => { while (next < todo.length && sent < limit) await one(todo[next++]); }));
   console.log(JSON.stringify({ ...stats, tokens: usage }));
   await db.$disconnect();
   process.exit(stats.failed ? 1 : 0);

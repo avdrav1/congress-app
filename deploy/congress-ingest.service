@@ -6,7 +6,7 @@ After=network-online.target docker.service
 Type=oneshot
 User=congress
 WorkingDirectory=/srv/congress-app
-ExecStart=/usr/bin/pnpm ingest all
-# Summaries are written only when an Anthropic key is set; a failure here does not fail the load.
-ExecStart=-/usr/bin/pnpm summarize --limit 50
+# Summaries are written whether or not every load worked, and need an Anthropic key in .env.
+# The run fails only if a load failed; a failed summary shows in the log and on the status page's dates.
+ExecStart=/bin/bash -c '/usr/bin/pnpm ingest all; loads=$?; /usr/bin/pnpm summarize --limit 50 || true; exit $loads'
 TimeoutStartSec=6h
