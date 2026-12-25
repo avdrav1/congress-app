@@ -269,10 +269,49 @@ export function alertKind(current: string[], previous: string[] | null, lastMail
   return !lastMailedAt || now.getTime() - lastMailedAt.getTime() >= REMIND_HOURS * HOUR ? "reminder" : null;
 }
 
-/** The message for the person who runs the site. Plain text, with the status page's address. */
-export function alertMail(kind: AlertKind, found: Problem[], statusUrl: string): { subject: string; text: string } {
+/** What callers wrote that nobody has approved or rejected yet. Only how many and since when: never the words. */
+export interface WaitingReports {
+  count: number;
+  /** When the newest one waiting was sent. */
+  newestAt: Date;
+  oldestAt: Date;
+}
+
+/**
+ * Whether the waiting accounts are worth a message by themselves: when one has
+ * arrived since the last message that mentioned them, and every few days while
+ * any still wait.
+ */
+export function reportsDue(waiting: WaitingReports | null, notifiedThrough: Date | null, lastMailedAt: Date | null, now: Date): boolean {
+  if (!waiting || waiting.count === 0) return false;
+  if (!notifiedThrough || waiting.newestAt.getTime() > notifiedThrough.getTime()) return true;
+  return !lastMailedAt || now.getTime() - lastMailedAt.getTime() >= REMIND_HOURS * HOUR;
+}
+
+/**
+ * The message for the person who runs the site. Plain text, with the status
+ * page's address. `kind` is null when the data gives no reason to write and
+ * the message is only about accounts waiting for review.
+ */
+export function alertMail(
+  kind: AlertKind | null,
+  found: Problem[],
+  statusUrl: string,
+  waiting?: { reports: WaitingReports; reviewUrl: string; now: Date } | null,
+): { subject: string; text: string } {
+  const queue = waiting && waiting.reports.count > 0 ? waiting : null;
+  const m = queue?.reports.count ?? 0;
+  const accounts = `${m} caller${m === 1 ? "’s account is" : "s’ accounts are"} waiting for review`;
+  const review = queue
+    ? [`${accounts[0].toUpperCase()}${accounts.slice(1)}; the oldest was sent ${agoWords(queue.reports.oldestAt, queue.now)}. Nothing a caller writes is shown until it is approved.`, "", `Review: ${queue.reviewUrl}`]
+    : [];
+  if (kind === null) return { subject: `Suffragia: ${accounts}`, text: review.join("\n") };
+  const after = review.length ? ["", ...review] : [];
   if (kind === "recovered") {
-    return { subject: "Suffragia data: everything is up to date again", text: `Every load that was out of date has run without an error.\n\n${statusUrl}` };
+    return {
+      subject: "Suffragia data: everything is up to date again",
+      text: ["Every load that was out of date has run without an error.", "", statusUrl, ...after].join("\n"),
+    };
   }
   const n = found.length;
   const what = `${n} thing${n === 1 ? " is" : "s are"} out of date`;
@@ -286,6 +325,7 @@ export function alertMail(kind: AlertKind, found: Problem[], statusUrl: string):
       `Details: ${statusUrl}`,
       "",
       `You will hear again when this changes, and every ${REMIND_HOURS / 24} days while it does not.`,
+      ...after,
     ].join("\n"),
   };
 }

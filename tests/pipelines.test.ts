@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertKind, alertMail, judgeWritten, problems, WRITTEN, agoWords, blocker, DAILY, DAILY_ORDER, isStale, judge, judgeByHand, judgeDaily, lateStates, safeError, STATE_DAILY, type Run } from "../src/lib/pipelines";
+import { reportsDue, alertKind, alertMail, judgeWritten, problems, WRITTEN, agoWords, blocker, DAILY, DAILY_ORDER, isStale, judge, judgeByHand, judgeDaily, lateStates, safeError, STATE_DAILY, type Run } from "../src/lib/pipelines";
 
 const now = new Date("2026-12-24T14:00:00Z");
 const at = (hoursAgo: number) => new Date(now.getTime() - hoursAgo * 3_600_000);
@@ -187,5 +187,36 @@ describe("when to send a message", () => {
     expect(mail.text).toContain("https://example.org/status");
     expect(alertMail("recovered", [], "https://example.org/status").subject).toBe("Suffragia data: everything is up to date again");
     expect(alertMail("reminder", [{ key: "a", text: "A." }, { key: "b", text: "B." }], "u").subject).toBe("Suffragia data: 2 things are out of date (still)");
+  });
+});
+
+describe("accounts waiting for review", () => {
+  const waiting = { count: 2, newestAt: at(10), oldestAt: at(50) };
+  it("is worth a message when one has arrived since the last word of them", () => {
+    expect(reportsDue(null, null, null, now)).toBe(false);
+    expect(reportsDue({ ...waiting, count: 0 }, null, null, now)).toBe(false);
+    expect(reportsDue(waiting, null, null, now)).toBe(true);
+    expect(reportsDue(waiting, at(30), at(5), now)).toBe(true);
+  });
+
+  it("repeats only every three days while the same ones wait", () => {
+    expect(reportsDue(waiting, at(10), at(24), now)).toBe(false);
+    expect(reportsDue(waiting, at(10), at(73), now)).toBe(true);
+  });
+
+  it("writes a message about them alone, with the number and never the words", () => {
+    const mail = alertMail(null, [], "https://example.org/status", { reports: waiting, reviewUrl: "https://example.org/admin/reports", now });
+    expect(mail.subject).toBe("Suffragia: 2 callers’ accounts are waiting for review");
+    expect(mail.text).toBe("2 callers’ accounts are waiting for review; the oldest was sent 2 days ago. Nothing a caller writes is shown until it is approved.\n\nReview: https://example.org/admin/reports");
+    expect(alertMail(null, [], "u", { reports: { ...waiting, count: 1 }, reviewUrl: "r", now }).subject).toBe("Suffragia: 1 caller’s account is waiting for review");
+  });
+
+  it("adds them to a message about the data, and leaves them out when none wait", () => {
+    const problem = [{ key: "bills:failing", text: "Bills and their actions: failing." }];
+    const both = alertMail("changed", problem, "https://example.org/status", { reports: waiting, reviewUrl: "https://example.org/admin/reports", now });
+    expect(both.subject).toBe("Suffragia data: 1 thing is out of date");
+    expect(both.text).toContain("Review: https://example.org/admin/reports");
+    expect(alertMail("recovered", [], "s", { reports: waiting, reviewUrl: "r", now }).text).toContain("Review: r");
+    expect(alertMail("changed", problem, "s", null).text).not.toContain("Review:");
   });
 });
