@@ -10,6 +10,8 @@
 #   3. Sort bills in current sessions that have no topic yet into topics from
 #      their titles, also through Claude Code.
 #   4. Copy the summaries and topics to the server.
+#   5. Tell the server's run log how the round went, so its status page and
+#      daily check know when this machine has stopped doing its part.
 #
 # Safe to run at any time and as often as you like: each step does only what
 # is outstanding, and a second copy of the script exits at once.
@@ -30,6 +32,7 @@ LIMIT="${STATE_REFRESH_LIMIT:-1500}"
 TOPICS="${STATE_REFRESH_TOPICS:-20000}"
 SERVER="${STATE_REFRESH_SERVER-root@64.227.83.37}"
 SKIP=" ${STATE_REFRESH_SKIP:-} "
+STARTED="$(date -u +%FT%TZ)"
 STATE_DIR="$APP/data/state-refresh"
 LOADED="$STATE_DIR/loaded-month"
 BASE="https://data.openstates.org/postgres"
@@ -180,9 +183,19 @@ copy_topics() {
   say "copied $sorted topics to the server"
 }
 
-status=0
-skipped download || reload || status=1
-skipped summarize || summarize || status=1
-skipped topics || topics || status=1
-skipped copy || copy || status=1
-exit $status
+# --- 5. Tell the server how it went ---------------------------------------------
+record() {
+  [ -n "$SERVER" ] || return 0
+  if [ -n "$failed" ]; then ok=false; error="'These steps failed:$failed. See data/state-refresh/refresh.log on the machine that ran it.'"; else ok=true; error=null; fi
+  ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "docker exec -i congress-app-db-1 psql -q -U congress -d congress -v ON_ERROR_STOP=1" <<SQL || say "could not record the run on the server"
+insert into "IngestRun" (job, "startedAt", "finishedAt", ok, error) values ('state-refresh', '$STARTED', now(), $ok, $error);
+SQL
+}
+
+failed=""
+skipped download || reload || failed="$failed download"
+skipped summarize || summarize || failed="$failed summarize"
+skipped topics || topics || failed="$failed topics"
+skipped copy || copy || failed="$failed copy"
+record
+[ -z "$failed" ]

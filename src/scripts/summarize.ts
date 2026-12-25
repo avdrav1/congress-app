@@ -29,6 +29,9 @@ function latestVersion<T extends { date: Date | null; url: string | null }>(vers
   return withText[0] ?? null;
 }
 
+/** This run's row in the log, once there is one. */
+let runId: number | null = null;
+
 async function main() {
   const limit = Number(flag("limit") ?? 20);
   // No limit unless one is given. A text too long for one request is read in parts, never cut short;
@@ -65,6 +68,10 @@ async function main() {
   console.log(`${todo.length} bill(s) without a summary of their latest text; writing up to ${limit} with ${SUMMARY_MODEL}${dryRun ? " (dry run)" : ""}`);
 
   const client = dryRun ? null : new Anthropic();
+  // Every real run is kept in the log the status page reads, so a run that stops working is seen. One bill by name is not a run.
+  const logged = dryRun || only ? null : await db.ingestRun.create({ data: { job: "summaries", congress } });
+  runId = logged?.id ?? null;
+  let firstFailure = "";
   const stats = { written: 0, inParts: 0, checked: 0, corrected: 0, tooLong: 0, noText: 0, declined: 0, failed: 0 };
   // The limit counts bills sent to the model. A bill skipped for its length or missing text does not use
   // one up, or the same skipped bills would fill every run and nothing newer would be written.
@@ -118,12 +125,11 @@ async function main() {
       } else if (err instanceof SummaryDeclined) {
         stats.declined++;
         console.log(`  ${label}: ${err.message}`);
-      } else if (err instanceof Anthropic.APIError) {
-        stats.failed++;
-        console.log(`  ${label}: API error ${err.status ?? ""} ${err.message}`);
       } else {
         stats.failed++;
-        console.log(`  ${label}: ${err instanceof Error ? err.message : String(err)}`);
+        const said = err instanceof Anthropic.APIError ? `API error ${err.status ?? ""} ${err.message}` : err instanceof Error ? err.message : String(err);
+        firstFailure ||= `${label}: ${said}`;
+        console.log(`  ${label}: ${said}`);
       }
     }
   };
@@ -131,12 +137,18 @@ async function main() {
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(workers, todo.length) }, async () => { while (next < todo.length && sent < limit) await one(todo[next++]); }));
   console.log(JSON.stringify({ ...stats, tokens: usage }));
+  if (runId !== null) {
+    const error = stats.failed ? `${stats.failed} of ${stats.failed + stats.written + stats.declined} bills could not be summarized. ${firstFailure}` : null;
+    await db.ingestRun.update({ where: { id: runId }, data: { finishedAt: new Date(), ok: !stats.failed, stats: { ...stats, tokens: usage }, error } });
+  }
   await db.$disconnect();
   process.exit(stats.failed ? 1 : 0);
 }
 
 main().catch(async (err) => {
-  console.error(err instanceof Error ? err.message : err);
+  const message = err instanceof Error ? err.message : String(err);
+  console.error(message);
+  if (runId !== null) await db.ingestRun.update({ where: { id: runId }, data: { finishedAt: new Date(), ok: false, error: message } }).catch(() => {});
   await db.$disconnect();
   process.exit(1);
 });

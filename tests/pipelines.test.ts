@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agoWords, blocker, DAILY, DAILY_ORDER, isStale, judge, judgeByHand, judgeDaily, lateStates, safeError, STATE_DAILY, type Run } from "../src/lib/pipelines";
+import { alertKind, alertMail, judgeWritten, problems, WRITTEN, agoWords, blocker, DAILY, DAILY_ORDER, isStale, judge, judgeByHand, judgeDaily, lateStates, safeError, STATE_DAILY, type Run } from "../src/lib/pipelines";
 
 const now = new Date("2026-12-24T14:00:00Z");
 const at = (hoursAgo: number) => new Date(now.getTime() - hoursAgo * 3_600_000);
@@ -127,5 +127,65 @@ describe("state legislatures not checked on time", () => {
       { state: "PR", updatesCheckedAt: null, inSession: false },
     ];
     expect(lateStates(states, now).map((s) => s.state)).toEqual(["PR", "GA", "TX"]);
+  });
+});
+
+describe("the writing jobs", () => {
+  it("gives the job done on another machine three days before it is out of date", () => {
+    const health = (hours: number) => Object.fromEntries(judgeWritten(WRITTEN.map((p) => run(p.job, hours)), now).map((v) => [v.pipeline.job, v.health]));
+    expect(health(30)).toEqual({ summaries: "ok", "state-refresh": "ok" });
+    expect(health(60)).toEqual({ summaries: "late", "state-refresh": "ok" });
+    expect(health(80)).toEqual({ summaries: "late", "state-refresh": "late" });
+  });
+
+  it("is failing when the last run failed, and is left out of the loads run by hand", () => {
+    const runs = [run("summaries", 5, false, "12 of 50 bills could not be summarized. H.R. 1: Could not resolve authentication method")];
+    expect(judgeWritten(runs, now)[0]).toMatchObject({ health: "failing", failures: 1 });
+    expect(judgeByHand([...runs, run("status-check", 1)], now).filter((v) => v.last)).toEqual([]);
+  });
+});
+
+describe("what is out of date", () => {
+  const verdicts = judgeDaily([...day(5, { "house-trades": false, "bill-texts": false, omnibus: "skip" }), ...day(29)], now);
+  it("lists each stale load with why, and late legislatures as one item", () => {
+    const found = problems(verdicts, [{ state: "DE" }, { state: "HI" }], now);
+    expect(found.map((p) => p.key)).toEqual(["house-trades:failing", "bill-texts:failing", "omnibus:held", "legislatures"]);
+    expect(found[0].text).toBe("House members' stock trades: failing. The last run failed.");
+    expect(found[2].text).toBe("Biggest laws, section by section: held up. Not tried since “Bill texts” failed: it builds on those records. Last tried 29 hours ago.");
+    expect(found.at(-1)!.text).toBe("2 state legislatures were not checked on time: DE, HI.");
+  });
+
+  it("finds nothing after a clean day", () => {
+    expect(problems(judgeDaily(day(5), now), [], now)).toEqual([]);
+  });
+});
+
+describe("when to send a message", () => {
+  it("sends when something first goes wrong, and says nothing while all is well", () => {
+    expect(alertKind([], null, null, now)).toBeNull();
+    expect(alertKind([], [], at(24), now)).toBeNull();
+    expect(alertKind(["bills:failing"], [], null, now)).toBe("changed");
+    expect(alertKind(["bills:failing"], null, null, now)).toBe("changed");
+  });
+
+  it("sends when what is wrong changes or is put right", () => {
+    expect(alertKind(["bills:failing", "omnibus:held"], ["bills:failing"], at(24), now)).toBe("changed");
+    expect(alertKind(["bills:late"], ["bills:failing"], at(24), now)).toBe("changed");
+    expect(alertKind([], ["bills:failing"], at(24), now)).toBe("recovered");
+  });
+
+  it("repeats itself only every three days while nothing changes", () => {
+    expect(alertKind(["bills:failing"], ["bills:failing"], at(24), now)).toBeNull();
+    expect(alertKind(["bills:failing"], ["bills:failing"], at(71), now)).toBeNull();
+    expect(alertKind(["bills:failing"], ["bills:failing"], at(73), now)).toBe("reminder");
+  });
+
+  it("writes a message that names each problem and where to look", () => {
+    const mail = alertMail("changed", [{ key: "bills:failing", text: "Bills and their actions: failing. The last run failed." }], "https://example.org/status");
+    expect(mail.subject).toBe("Suffragia data: 1 thing is out of date");
+    expect(mail.text).toContain("- Bills and their actions: failing. The last run failed.");
+    expect(mail.text).toContain("https://example.org/status");
+    expect(alertMail("recovered", [], "https://example.org/status").subject).toBe("Suffragia data: everything is up to date again");
+    expect(alertMail("reminder", [{ key: "a", text: "A." }, { key: "b", text: "B." }], "u").subject).toBe("Suffragia data: 2 things are out of date (still)");
   });
 });

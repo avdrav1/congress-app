@@ -28,6 +28,7 @@ After pulling a change to `prisma/schema.prisma`, run `pnpm db:migrate` and rest
 | `pnpm ingest <job>` | Run one ingestion job, or `all` for every job in order |
 | `pnpm lookup "<address>"` or `pnpm lookup <zip>` | Show the members for an address or ZIP code |
 | `pnpm summarize` | Write plain-English summaries with Claude for bills that were voted on or became law |
+| `pnpm status:check` | Look at every load and writing job and email `ALERT_EMAIL` when something is failing or out of date. Sends when that changes, when everything recovers, and every three days while it stays the same; `--dry-run` only prints |
 | `pnpm summarize:states` | Write plain-English summaries of state bills that passed a chamber or became law (laws first; `--laws-only` for those alone), through Claude Code signed in with a Claude plan (not the API). Run it on a machine where `claude` is signed in; it stops by itself at the plan's usage limit and resumes on the next run |
 | `pnpm texts:states` | Fetch the full text of state bills for which Open States holds only an amendment, from the state's own site (needs `pdftotext`) |
 | `pnpm topics:states` | Sort state bills in current sessions into topics from their titles, 50 to a request, through Claude Code signed in with a Claude plan. `--limit N` bills (default 5,000), `--state GA`, `--stop-at 0.7`, `--from FILE` for a list of bills from elsewhere. Safe to stop and re-run |

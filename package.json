@@ -16,6 +16,7 @@
     "texts:states": "tsx src/scripts/fetch-state-texts.ts",
     "topics:states": "tsx src/scripts/topics-states.ts",
     "digest:send": "tsx src/scripts/send-digest.ts",
+    "status:check": "tsx src/scripts/check-status.ts",
     "seed:calls": "tsx src/scripts/seed-calls.ts",
     "db:up": "docker compose up -d",
     "db:migrate": "prisma migrate dev",

@@ -11,6 +11,8 @@ export interface Pipeline {
   feeds: string;
   /** The loads in the same daily run whose records this one builds on. If one of them fails, this one is not tried. */
   needs?: string[];
+  /** Hours after its last good run at which it counts as out of date, when not the usual day and a half. */
+  lateHours?: number;
 }
 
 /**
@@ -56,6 +58,20 @@ export const BY_HAND: Pipeline[] = [
   { job: "all-bill-texts", name: "Every bill's text", feeds: "Matching sections of the biggest laws to earlier bills" },
   { job: "state", name: "State legislatures, full reload", feeds: "State bill, legislator and topic pages" },
 ];
+
+/**
+ * The writing done from the data, each logged as one run. Bill summaries are
+ * written on the server after the daily loads. State summaries and topics are
+ * written on a personal machine and copied over, and that machine may be off
+ * for a day or two, so it gets three days before it counts as out of date.
+ */
+export const WRITTEN: Pipeline[] = [
+  { job: "summaries", name: "Plain-English summaries of bills in Congress", feeds: "Summaries on bill pages and in the weekly digest" },
+  { job: "state-refresh", name: "State bill summaries and topics", feeds: "Summaries on state bill pages, and the state topic pages", lateHours: 72 },
+];
+
+/** The daily check of all of the above (`pnpm status:check`), which keeps what it found in the same log. */
+export const CHECK_JOB = "status-check";
 
 export interface Run {
   job: string;
@@ -110,7 +126,7 @@ export function judge(pipeline: Pipeline, runs: Run[], now: Date, daily: boolean
     if (last.ok === false) return "failing";
     if (last.ok === null) return now.getTime() - last.startedAt.getTime() < STALLED_HOURS * HOUR ? "running" : "failing";
     if (!daily) return "hand";
-    return fetchedAt && now.getTime() - fetchedAt.getTime() <= LATE_HOURS * HOUR ? "ok" : "late";
+    return fetchedAt && now.getTime() - fetchedAt.getTime() <= (pipeline.lateHours ?? LATE_HOURS) * HOUR ? "ok" : "late";
   })();
   return { pipeline, health, fetchedAt, last, failures };
 }
@@ -132,7 +148,7 @@ export function judgeDaily(runs: Run[], now: Date): Verdict[] {
 
 /** Loads run by hand that are on the list, then any other job found in the log. */
 export function judgeByHand(runs: Run[], now: Date): Verdict[] {
-  const known = new Set([...DAILY_ORDER, STATE_DAILY.job, ...BY_HAND.map((p) => p.job)]);
+  const known = new Set([...DAILY_ORDER, STATE_DAILY.job, ...WRITTEN.map((p) => p.job), CHECK_JOB, ...BY_HAND.map((p) => p.job)]);
   const others = [...new Set(runs.map((r) => r.job))].filter((j) => !known.has(j)).sort();
   return [...BY_HAND, ...others.map((job) => ({ job, name: job, feeds: "" }))].map((p) => judge(p, runs.filter((r) => r.job === p.job), now, false));
 }
@@ -164,6 +180,11 @@ export function safeError(error: string | null | undefined, max = 180): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
+/** The writing jobs, judged like a daily load. */
+export function judgeWritten(runs: Run[], now: Date): Verdict[] {
+  return WRITTEN.map((p) => judge(p, runs.filter((r) => r.job === p.job), now, true));
+}
+
 /** "just now", "3 hours ago", "15 days ago". */
 export function agoWords(then: Date, now: Date): string {
   const minutes = Math.max(0, Math.round((now.getTime() - then.getTime()) / 60_000));
@@ -187,4 +208,84 @@ export function lateStates<T extends { state: string; updatesCheckedAt: Date | n
   return states
     .filter((s) => !s.updatesCheckedAt || now.getTime() - s.updatesCheckedAt.getTime() > (s.inSession ? LATE_HOURS : OUT_OF_SESSION_LATE_HOURS) * HOUR)
     .sort((a, b) => (a.updatesCheckedAt?.getTime() ?? 0) - (b.updatesCheckedAt?.getTime() ?? 0) || a.state.localeCompare(b.state));
+}
+
+/** What went wrong with a load, or what it is waiting on, in a sentence. Empty when nothing is. */
+export function reason(v: Verdict, now: Date): string {
+  const tried = v.last ? ` Last tried ${agoWords(v.last.startedAt, now)}.` : "";
+  switch (v.health) {
+    case "failing": {
+      const said = safeError(v.last?.error);
+      const times = v.failures > 1 ? `Failed ${v.failures} times in a row.` : "The last run failed.";
+      return `${times}${said ? ` It said: ${said}` : v.last?.ok === null ? " It started and never finished." : ""}`;
+    }
+    case "held":
+      return `Not tried since “${v.heldBy!.name}” failed: it builds on those records.${tried}`;
+    case "late":
+      return `No run in the last ${v.pipeline.lateHours ?? LATE_HOURS} hours, and the log does not say why.${tried}`;
+    case "running":
+      return `Started ${v.last ? agoWords(v.last.startedAt, now) : "just now"}.`;
+    case "never":
+      return "No run is on record.";
+    default:
+      return "";
+  }
+}
+
+/** One thing that is out of date. The key names it from one day's check to the next. */
+export interface Problem {
+  key: string;
+  text: string;
+}
+
+/** Everything out of date: each stale load, and the legislatures not checked on time as one item. */
+export function problems(verdicts: Verdict[], lateLegislatures: { state: string }[], now: Date): Problem[] {
+  const found = verdicts
+    .filter((v) => isStale(v.health))
+    .map((v) => ({ key: `${v.pipeline.job}:${v.health}`, text: `${v.pipeline.name}: ${HEALTH_WORDS[v.health].toLowerCase()}. ${reason(v, now)}`.trim() }));
+  if (lateLegislatures.length > 0) {
+    const n = lateLegislatures.length;
+    const names = lateLegislatures.slice(0, 10).map((s) => s.state).join(", ");
+    found.push({ key: "legislatures", text: `${n} state legislature${n === 1 ? " was" : "s were"} not checked on time: ${names}${n > 10 ? " and others" : ""}.` });
+  }
+  return found;
+}
+
+/** A reminder goes out when the same things have stayed out of date this long since the last message. */
+export const REMIND_HOURS = 72;
+export type AlertKind = "changed" | "reminder" | "recovered";
+
+/**
+ * Whether today's check is worth a message. One goes out when what is out of
+ * date differs from the last check, when everything has recovered, and every
+ * few days while the same things stay broken. Not every day, or it would be
+ * ignored.
+ */
+export function alertKind(current: string[], previous: string[] | null, lastMailedAt: Date | null, now: Date): AlertKind | null {
+  const before = new Set(previous ?? []);
+  const same = current.length === before.size && current.every((k) => before.has(k));
+  if (!same) return current.length === 0 ? "recovered" : "changed";
+  if (current.length === 0) return null;
+  return !lastMailedAt || now.getTime() - lastMailedAt.getTime() >= REMIND_HOURS * HOUR ? "reminder" : null;
+}
+
+/** The message for the person who runs the site. Plain text, with the status page's address. */
+export function alertMail(kind: AlertKind, found: Problem[], statusUrl: string): { subject: string; text: string } {
+  if (kind === "recovered") {
+    return { subject: "Suffragia data: everything is up to date again", text: `Every load that was out of date has run without an error.\n\n${statusUrl}` };
+  }
+  const n = found.length;
+  const what = `${n} thing${n === 1 ? " is" : "s are"} out of date`;
+  return {
+    subject: `Suffragia data: ${what}${kind === "reminder" ? " (still)" : ""}`,
+    text: [
+      kind === "reminder" ? `Nothing has changed since the last message: ${what}.` : `As of today's check, ${what}.`,
+      "",
+      ...found.map((p) => `- ${p.text}`),
+      "",
+      `Details: ${statusUrl}`,
+      "",
+      `You will hear again when this changes, and every ${REMIND_HOURS / 24} days while it does not.`,
+    ].join("\n"),
+  };
 }

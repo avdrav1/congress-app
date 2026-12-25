@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { db } from "@/lib/db";
 import { stateName } from "@/lib/format";
-import { inSession } from "@/ingest/parsers/openstates";
-import { agoWords, HEALTH_WORDS, isStale, judge, judgeByHand, judgeDaily, lateStates, LATE_HOURS, safeError, STATE_DAILY, type Run, type Verdict } from "@/lib/pipelines";
+import { agoWords, HEALTH_WORDS, reason, type Verdict } from "@/lib/pipelines";
+import { loadStatus } from "@/lib/status";
 
 export const metadata: Metadata = {
   title: "Data status",
@@ -31,28 +30,6 @@ function When({ at, now }: { at: Date | null; now: Date }) {
       <time dateTime={at.toISOString()}>{agoWords(at, now)}</time> <span className="meta">{moment(at)}</span>
     </>
   );
-}
-
-/** What went wrong, or what the load is waiting on, in a sentence. */
-function why(v: Verdict, now: Date): string {
-  const tried = v.last ? ` Last tried ${agoWords(v.last.startedAt, now)}.` : "";
-  switch (v.health) {
-    case "failing": {
-      const said = safeError(v.last?.error);
-      const times = v.failures > 1 ? `Failed ${v.failures} times in a row.` : "The last run failed.";
-      return `${times}${said ? ` It said: ${said}` : v.last?.ok === null ? " It started and never finished." : ""}`;
-    }
-    case "held":
-      return `Not tried since “${v.heldBy!.name}” failed: it builds on those records.${tried}`;
-    case "late":
-      return `No run in the last ${LATE_HOURS} hours, and the log does not say why.${tried}`;
-    case "running":
-      return `Started ${v.last ? agoWords(v.last.startedAt, now) : "just now"}.`;
-    case "never":
-      return "No run is on record.";
-    default:
-      return "";
-  }
 }
 
 function Loads({ verdicts, now, caption }: { verdicts: Verdict[]; now: Date; caption: string }) {
@@ -82,7 +59,7 @@ function Loads({ verdicts, now, caption }: { verdicts: Verdict[]; now: Date; cap
                 <When at={v.fetchedAt} now={now} />
               </td>
               <td data-label="Note" className="status__note">
-                {why(v, now)}
+                {reason(v, now)}
               </td>
             </tr>
           ))}
@@ -95,39 +72,8 @@ function Loads({ verdicts, now, caption }: { verdicts: Verdict[]; now: Date; cap
 async function Status() {
   // Read at the time of asking, never from a stored copy: a status page that is itself out of date is worse than none.
   await connection();
-  const [rows, legislatures, sessionStarts, billSummary, stateSummary, stateTopic] = await Promise.all([
-    db.ingestRun.findMany({ orderBy: { startedAt: "desc" }, take: 4000, select: { job: true, startedAt: true, finishedAt: true, ok: true, error: true } }),
-    // Each legislature with the newest action on any of its bills, leaving out dates still to come: the signs the daily load goes by.
-    db.$queryRaw<{ state: string; updatesCheckedAt: Date | null; dataThrough: Date | null; latestAction: Date | null }[]>`
-      select l.state, l."updatesCheckedAt", l."dataThrough",
-        (select max(b."latestActionDate") from "StateBill" b where b.state = l.state and b."latestActionDate" <= current_date + 1) as "latestAction"
-      from "StateLegislature" l order by l.state`,
-    db.stateSession.findMany({ select: { state: true, startDate: true } }),
-    db.billSummary.aggregate({ _max: { createdAt: true } }),
-    db.stateBillSummary.aggregate({ _max: { createdAt: true } }),
-    db.stateBillTopic.aggregate({ _max: { createdAt: true } }),
-  ]);
   const now = new Date();
-  // In or out of session by the daily load's own test, so the page expects of each legislature what the load does.
-  const states = legislatures.map((l) => ({
-    state: l.state,
-    updatesCheckedAt: l.updatesCheckedAt,
-    inSession: inSession({ latestAction: l.latestAction, lastChange: l.dataThrough, sessionStarts: sessionStarts.filter((s) => s.state === l.state).map((s) => s.startDate) }, now),
-  }));
-  const sitting = states.filter((s) => s.inSession).length;
-  const runs: Run[] = rows;
-  const daily = judgeDaily(runs, now);
-  const state = judge(STATE_DAILY, runs.filter((r) => r.job === STATE_DAILY.job), now, true);
-  const byHand = judgeByHand(runs, now).filter((v) => v.last);
-  const expected = [...daily, state];
-  const stale = expected.filter((v) => isStale(v.health));
-  const behind = lateStates(states, now);
-  const written = [
-    { name: "Plain-English summaries of bills in Congress", at: billSummary._max.createdAt },
-    // The words of state bills are kept only on the machine that writes the summaries, so there is no date for them here.
-    { name: "Plain-English summaries of state bills", at: stateSummary._max.createdAt },
-    { name: "State bill topics", at: stateTopic._max.createdAt },
-  ];
+  const { daily, state, written, byHand, expected, stale, states, sitting, behind, grew } = await loadStatus(now);
 
   return (
     <>
@@ -139,7 +85,7 @@ async function Status() {
           </div>
           <dl className="facts">
             <div>
-              <dt>Loads expected every day</dt>
+              <dt>Jobs expected every day</dt>
               <dd>{expected.length}</dd>
             </div>
             <div>
@@ -160,7 +106,7 @@ async function Status() {
               Out of date: {stale.map((v) => v.pipeline.name).join("; ")}.
             </p>
           ) : (
-            <p className="gist">Every daily load ran without an error in the last {LATE_HOURS} hours.</p>
+            <p className="gist">Every daily job ran on time without an error. A check each day sends a message to the person who runs the site when that stops being true.</p>
           )}
         </div>
       </section>
@@ -224,10 +170,12 @@ async function Status() {
           <div className="head">
             <h2>Written from the data</h2>
             <p className="lead">
-              Summaries and topics are added only when there is something new to work on, and no log is kept of the runs. So this
-              shows when each last added anything, not whether it is behind.
+              Summaries of bills in Congress are written after the daily loads. Summaries and topics for state bills are written on
+              another machine and copied here, so that job gets three days before it counts as out of date. Each adds something only
+              when there is something new to work on; the second table shows when each last did.
             </p>
           </div>
+          <Loads verdicts={written} now={now} caption="The jobs that write summaries and topics" />
           <div className="table-wrap">
             <table className="stack status">
               <caption className="status__caption">When each kind of written data last grew</caption>
@@ -238,7 +186,7 @@ async function Status() {
                 </tr>
               </thead>
               <tbody>
-                {written.map((w) => (
+                {grew.map((w) => (
                   <tr key={w.name}>
                     <th scope="row" className="what">
                       {w.name}
