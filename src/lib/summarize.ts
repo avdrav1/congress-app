@@ -59,18 +59,21 @@ export const wordCount = (text: string) => (text.match(/\S+/g) ?? []).length;
 /** Tokens used since the process started, for the job's closing line. */
 export const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
 
-type Parse = Anthropic["beta"]["messages"]["parse"];
+type Stream = Anthropic["beta"]["messages"]["stream"];
 
-async function ask(client: Anthropic, params: Pick<Parameters<Parse>[0], "system" | "messages">): Promise<PlainSummary> {
-  const response = await client.beta.messages.parse({
-    model: SUMMARY_MODEL,
-    max_tokens: 16000,
-    // If the model declines a text, the API retries it on another model in the same call.
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: { effort: "medium", format: zodOutputFormat(PlainSummary) },
-    ...params,
-  });
+async function send<T>(client: Anthropic, format: z.ZodType<T>, params: Pick<Parameters<Stream>[0], "system" | "messages">): Promise<T> {
+  // Streamed, because reading a long bill takes minutes and a plain request can time out before it answers.
+  const response = await client.beta.messages
+    .stream({
+      model: SUMMARY_MODEL,
+      max_tokens: 16000,
+      // If the model declines a text, the API retries it on another model in the same call.
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", format: zodOutputFormat(format) },
+      ...params,
+    })
+    .finalMessage();
   usage.input += response.usage.input_tokens;
   usage.cacheWrite += response.usage.cache_creation_input_tokens ?? 0;
   usage.cacheRead += response.usage.cache_read_input_tokens ?? 0;
@@ -80,11 +83,35 @@ async function ask(client: Anthropic, params: Pick<Parameters<Parse>[0], "system
   }
   if (response.stop_reason === "max_tokens") throw new Error("the response was cut off before it finished");
   const out = response.parsed_output;
-  if (!out || !out.headline.trim() || out.points.length === 0) throw new Error("the response did not contain a summary");
+  if (!out) throw new Error("the response did not contain what was asked for");
+  return out as T;
+}
+
+async function ask(client: Anthropic, params: Pick<Parameters<Stream>[0], "system" | "messages">): Promise<PlainSummary> {
+  const out = await send(client, PlainSummary, params);
+  if (!out.headline.trim() || out.points.length === 0) throw new Error("the response did not contain a summary");
   return { headline: out.headline.trim(), points: out.points.map((p) => p.trim()).filter(Boolean) };
 }
 
 const show = (s: PlainSummary) => `Headline: ${s.headline}\n${s.points.map((p) => `- ${p}`).join("\n")}`;
+
+/** The limit on the headline is checked here, not left to the model. */
+async function withShortHeadline(client: Anthropic, about: string, summary: PlainSummary): Promise<PlainSummary> {
+  for (let attempt = 0; wordCount(summary.headline) > HEADLINE_WORDS; attempt++) {
+    if (attempt === 2) throw new Error(`the headline stayed over ${HEADLINE_WORDS} words`);
+    const shorter = await ask(client, {
+      system: SYSTEM,
+      messages: [
+        {
+          role: "user",
+          content: `This summary of ${about} is ready to publish except that its headline is ${wordCount(summary.headline)} words and the limit is ${HEADLINE_WORDS}. Return it with a shorter headline and the points unchanged. Cut detail that the points already carry; do not add or change any fact.\n\n<summary>\n${show(summary)}\n</summary>`,
+        },
+      ],
+    });
+    summary = { headline: shorter.headline, points: summary.points };
+  }
+  return summary;
+}
 
 export interface SummaryResult extends PlainSummary {
   /** Whether the draft was checked against the text in a second request. */
@@ -118,19 +145,68 @@ export async function summarizeBill(client: Anthropic, input: SummaryInput, chec
     );
     corrected = show(summary) !== show(draft);
   }
-  // The limit on the headline is checked here, not left to the model.
-  for (let attempt = 0; wordCount(summary.headline) > HEADLINE_WORDS; attempt++) {
-    if (attempt === 2) throw new Error(`the headline stayed over ${HEADLINE_WORDS} words`);
-    const shorter = await ask(client, {
-      system: SYSTEM,
-      messages: [
-        {
-          role: "user",
-          content: `This summary of ${about} is ready to publish except that its headline is ${wordCount(summary.headline)} words and the limit is ${HEADLINE_WORDS}. Return it with a shorter headline and the points unchanged. Cut detail that the points already carry; do not add or change any fact.\n\n<summary>\n${show(summary)}\n</summary>`,
-        },
-      ],
-    });
-    summary = { headline: shorter.headline, points: summary.points };
-  }
+  summary = await withShortHeadline(client, about, summary);
   return { ...summary, checked: check, corrected };
+}
+
+/**
+ * Plain text longer than this is read in parts. The model reads 1,000,000
+ * tokens at once and legislative text runs near three characters a token, so
+ * this leaves room for the instructions and the answer.
+ */
+export const SINGLE_READ_CHARS = 2_000_000;
+/** The length each part of a longer text is cut to, about half the model's window. */
+export const PART_CHARS = 1_500_000;
+
+/**
+ * Writes the summary of a bill too long to read in one request. Each part is
+ * read whole and its main provisions noted; the summary is written from the
+ * notes on every part, then checked against each part's text in turn. Nothing
+ * is left unread. The parts are held in the prompt cache for an hour, so the
+ * check reads each from there.
+ */
+export async function summarizeLongBill(client: Anthropic, input: Omit<SummaryInput, "text"> & { parts: string[] }): Promise<SummaryResult> {
+  const about = `${input.label}, "${input.title}"`;
+  const n = input.parts.length;
+  const part = (i: number): Anthropic.Beta.BetaTextBlockParam => ({
+    type: "text",
+    text: `The text of ${about} at the stage "${input.versionType}" is too long to read at once, so it is divided into ${n} parts in order. This is part ${i + 1} of ${n}.\n\n<bill_text part="${i + 1}">\n${input.parts[i]}\n</bill_text>`,
+    cache_control: { type: "ephemeral", ttl: "1h" },
+  });
+  // Notes and the check ask for the same form of answer, because the form is part of what the cache matches on.
+  const request = (i: number, instruction: string) =>
+    ask(client, { system: SYSTEM, messages: [{ role: "user", content: [part(i), { type: "text", text: instruction }] }] });
+
+  const notes: PlainSummary[] = [];
+  for (let i = 0; i < n; i++) {
+    notes.push(
+      await request(
+        i,
+        `Do not write the published summary yet. Write notes on this part for a colleague who will write the summary of the whole measure from your notes and the notes on the other parts, without seeing the text. As the headline, say in one sentence what this part covers. As the points, list its main provisions, most significant to the public first; for these notes the limit of five does not apply, so give up to 15, each one or two sentences with the figures, dates and agencies the text gives, and say which division or title it is in. Follow every rule above about accuracy and neutral wording.`,
+      ),
+    );
+  }
+
+  const draft = await ask(client, {
+    system: SYSTEM,
+    messages: [
+      {
+        role: "user",
+        content: `${about} at the stage "${input.versionType}" is too long to read at once. Below are notes on the main provisions of each of its ${n} parts, in order, each written by someone who read that part in full. Summarize the measure as a whole from them: the headline should say what kind of measure it is and what it covers, and the points should be its most significant provisions wherever they fall, not one point for each part. Use only what the notes say.\n\n${notes
+          .map((note, i) => `<notes part="${i + 1}">\nCovers: ${note.headline}\n${note.points.map((p) => `- ${p}`).join("\n")}\n</notes>`)
+          .join("\n\n")}`,
+      },
+    ],
+  });
+
+  let summary = draft;
+  for (let i = 0; i < n; i++) {
+    summary = await request(
+      i,
+      `Below is a draft summary of the whole of ${about}, written from notes on each part. Check it against this part before it is published. Go through every claim this part's text bears on: each number, date, deadline and count; who must or may do what; whether a provision is conditional; whether a list reads as complete when it is not. Leave unchanged any claim about a matter this part does not cover; another part supports it and is checked separately. Then return the whole summary as it should be published: keep what is right in the draft's words, and correct or remove what this part's text contradicts. Keep the form: two to five points of one or two short sentences each.\n\n<draft>\n${show(summary)}\n</draft>`,
+    );
+  }
+  const corrected = show(summary) !== show(draft);
+  summary = await withShortHeadline(client, about, summary);
+  return { ...summary, checked: true, corrected };
 }

@@ -23,3 +23,34 @@ export function billText(source: string): string {
     .replace(/\n{2,}/g, "\n")
     .trim();
 }
+
+/**
+ * A bill too long to read in one request, as the fewest parts of about equal
+ * length that each stay near `maxChars` of plain text. Cuts fall where a
+ * division or title begins, so no provision is split; a text without those
+ * marks is cut at the end of a line.
+ */
+export function billTextParts(source: string, maxChars: number): string[] {
+  const whole = billText(source);
+  const count = Math.ceil(whole.length / maxChars);
+  if (count <= 1) return [whole];
+  const marks = [...source.matchAll(/<(?:division|title)\b/gi)].map((m) => m.index);
+  if (marks.length < count) {
+    // No structure to cut at: cut the plain text at the line end nearest each even share.
+    const cuts = Array.from({ length: count - 1 }, (_, i) => {
+      const target = Math.round(((i + 1) * whole.length) / count);
+      const at = whole.indexOf("\n", target);
+      return at < 0 ? target : at + 1;
+    });
+    return [0, ...cuts].map((from, i) => whole.slice(from, cuts[i] ?? whole.length).trim()).filter(Boolean);
+  }
+  const cuts: number[] = [];
+  for (let i = 1; i < count; i++) {
+    const target = (i * source.length) / count;
+    const last = cuts[cuts.length - 1] ?? 0;
+    const open = marks.filter((m) => m > last);
+    if (open.length === 0) break;
+    cuts.push(open.reduce((best, m) => (Math.abs(m - target) < Math.abs(best - target) ? m : best)));
+  }
+  return [0, ...cuts].map((from, i) => billText(source.slice(from, cuts[i] ?? source.length))).filter(Boolean);
+}

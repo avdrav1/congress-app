@@ -12,8 +12,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { currentCongress } from "../lib/congress";
 import { db } from "../lib/db";
 import { billLabel } from "../lib/format";
-import { CHECK_OVER_CHARS, SUMMARY_MODEL, SummaryDeclined, summarizeBill, usage } from "../lib/summarize";
-import { billText } from "../ingest/parsers/billtext";
+import { CHECK_OVER_CHARS, PART_CHARS, SINGLE_READ_CHARS, SUMMARY_MODEL, SummaryDeclined, summarizeBill, summarizeLongBill, usage } from "../lib/summarize";
+import { billText, billTextParts } from "../ingest/parsers/billtext";
 import { fetchRaw, sha256 } from "../ingest/raw";
 
 function flag(name: string): string | undefined {
@@ -31,8 +31,9 @@ function latestVersion<T extends { date: Date | null; url: string | null }>(vers
 
 async function main() {
   const limit = Number(flag("limit") ?? 20);
-  // About 100,000 tokens. Longer texts are skipped and listed, never cut short.
-  const maxChars = Number(flag("max-chars") ?? 400_000);
+  // No limit unless one is given. A text too long for one request is read in parts, never cut short;
+  // --max-chars skips and lists longer texts instead, to cap what a run can spend.
+  const maxChars = Number(flag("max-chars") ?? Number.MAX_SAFE_INTEGER);
   // Texts longer than this are read a second time to check the draft; 0 checks every bill.
   const checkOver = Number(flag("check-over") ?? CHECK_OVER_CHARS);
   const workers = Number(flag("workers") ?? 1);
@@ -64,7 +65,7 @@ async function main() {
   console.log(`${todo.length} bill(s) without a summary of their latest text; writing up to ${limit} with ${SUMMARY_MODEL}${dryRun ? " (dry run)" : ""}`);
 
   const client = dryRun ? null : new Anthropic();
-  const stats = { written: 0, checked: 0, corrected: 0, tooLong: 0, noText: 0, declined: 0, failed: 0 };
+  const stats = { written: 0, inParts: 0, checked: 0, corrected: 0, tooLong: 0, noText: 0, declined: 0, failed: 0 };
   // The limit counts bills sent to the model. A bill skipped for its length or missing text does not use
   // one up, or the same skipped bills would fill every run and nothing newer would be written.
   let sent = 0;
@@ -77,7 +78,8 @@ async function main() {
       console.log(`  ${label}: text not found at ${v.url}`);
       return;
     }
-    const text = billText((await raw.read()).toString("utf8"));
+    const source = (await raw.read()).toString("utf8");
+    const text = billText(source);
     if (text.length > maxChars) {
       stats.tooLong++;
       console.log(`  ${label}: skipped, ${text.length.toLocaleString()} characters is over the ${maxChars.toLocaleString()} limit`);
@@ -85,12 +87,17 @@ async function main() {
     }
     if (sent >= limit) return;
     sent++;
+    const parts = text.length > SINGLE_READ_CHARS ? billTextParts(source, PART_CHARS) : null;
     if (!client) {
-      console.log(`  ${label}: would summarize "${v.type}", ${text.length.toLocaleString()} characters`);
+      console.log(`  ${label}: would summarize "${v.type}", ${text.length.toLocaleString()} characters${parts ? ` in ${parts.length} parts (${parts.map((p) => p.length.toLocaleString()).join(", ")})` : ""}`);
       return;
     }
     try {
-      const { checked, corrected, ...summary } = await summarizeBill(client, { label, title: bill.title, versionType: v.type, text }, checkOver);
+      const about = { label, title: bill.title, versionType: v.type };
+      const { checked, corrected, ...summary } = parts
+        ? await summarizeLongBill(client, { ...about, parts })
+        : await summarizeBill(client, { ...about, text }, checkOver);
+      if (parts) stats.inParts++;
       if (checked) stats.checked++;
       if (corrected) stats.corrected++;
       const data = {

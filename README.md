@@ -190,7 +190,7 @@ A visitor can call a member's office about a vote from their own phone and then 
 
 ## Plain-English summaries
 
-`pnpm summarize` sends the latest text of each bill that has had a roll call or become law to Claude and stores a one-sentence headline and a few points. A bill is summarized again only when a newer version of its text is published.
+`pnpm summarize` sends the latest text of each bill that has had a roll call or become law to Claude and stores a one-sentence headline and a few points. A bill is summarized again only when a newer version of its text is published. A text too long for one request (over about 2 million characters, as the defense authorization bills are) is read in parts cut where a division or title begins: the model notes each part's main provisions, writes one summary from the notes, and checks it against every part. `--max-chars N` skips longer texts instead, to cap what a run can spend.
 
 - Every summary is written in two requests: a draft, then a fresh reading of the same text that checks each claim in the draft and returns it corrected. The second request reads the text from the prompt cache. A headline over 30 words is sent back to be shortened.
 - Flags: `--limit N` (default 20), `--bill 119-hr-1`, `--congress N`, `--max-chars N`, `--workers N` (bills at a time, default 1), `--check-over N` (give the second reading only to texts over N characters; default 0, every text), `--redo` (write again for bills that already have a summary, after a change to the prompt), `--dry-run` (lists what would be sent and how long each text is, without calling the model).
