@@ -175,9 +175,16 @@ export function agoWords(then: Date, now: Date): string {
   return count(Math.round(hours / 24), "day");
 }
 
-/** State legislatures whose daily check is older than it should be, the oldest first. */
-export function lateStates<T extends { state: string; updatesCheckedAt: Date | null }>(states: T[], now: Date): T[] {
+/**
+ * A legislature out of session is looked at once a week, not daily (see
+ * `dueForUpdate` in src/ingest/parsers/openstates.ts), so it is late only
+ * after a week and half a day's grace.
+ */
+export const OUT_OF_SESSION_LATE_HOURS = 7 * 24 + 12;
+
+/** State legislatures whose check for changes is older than it should be for one in or out of session, the oldest first. */
+export function lateStates<T extends { state: string; updatesCheckedAt: Date | null; inSession: boolean }>(states: T[], now: Date): T[] {
   return states
-    .filter((s) => !s.updatesCheckedAt || now.getTime() - s.updatesCheckedAt.getTime() > LATE_HOURS * HOUR)
+    .filter((s) => !s.updatesCheckedAt || now.getTime() - s.updatesCheckedAt.getTime() > (s.inSession ? LATE_HOURS : OUT_OF_SESSION_LATE_HOURS) * HOUR)
     .sort((a, b) => (a.updatesCheckedAt?.getTime() ?? 0) - (b.updatesCheckedAt?.getTime() ?? 0) || a.state.localeCompare(b.state));
 }

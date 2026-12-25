@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { stateName } from "@/lib/format";
+import { inSession } from "@/ingest/parsers/openstates";
 import { agoWords, HEALTH_WORDS, isStale, judge, judgeByHand, judgeDaily, lateStates, LATE_HOURS, safeError, STATE_DAILY, type Run, type Verdict } from "@/lib/pipelines";
 
 export const metadata: Metadata = {
@@ -94,15 +95,27 @@ function Loads({ verdicts, now, caption }: { verdicts: Verdict[]; now: Date; cap
 async function Status() {
   // Read at the time of asking, never from a stored copy: a status page that is itself out of date is worse than none.
   await connection();
-  const [rows, states, billSummary, stateText, stateSummary, stateTopic] = await Promise.all([
+  const [rows, legislatures, sessionStarts, billSummary, stateText, stateSummary, stateTopic] = await Promise.all([
     db.ingestRun.findMany({ orderBy: { startedAt: "desc" }, take: 4000, select: { job: true, startedAt: true, finishedAt: true, ok: true, error: true } }),
-    db.stateLegislature.findMany({ select: { state: true, updatesCheckedAt: true }, orderBy: { state: "asc" } }),
+    // Each legislature with the newest action on any of its bills, leaving out dates still to come: the signs the daily load goes by.
+    db.$queryRaw<{ state: string; updatesCheckedAt: Date | null; dataThrough: Date | null; latestAction: Date | null }[]>`
+      select l.state, l."updatesCheckedAt", l."dataThrough",
+        (select max(b."latestActionDate") from "StateBill" b where b.state = l.state and b."latestActionDate" <= current_date + 1) as "latestAction"
+      from "StateLegislature" l order by l.state`,
+    db.stateSession.findMany({ select: { state: true, startDate: true } }),
     db.billSummary.aggregate({ _max: { createdAt: true } }),
     db.stateBillFullText.aggregate({ _max: { fetchedAt: true } }),
     db.stateBillSummary.aggregate({ _max: { createdAt: true } }),
     db.stateBillTopic.aggregate({ _max: { createdAt: true } }),
   ]);
   const now = new Date();
+  // In or out of session by the daily load's own test, so the page expects of each legislature what the load does.
+  const states = legislatures.map((l) => ({
+    state: l.state,
+    updatesCheckedAt: l.updatesCheckedAt,
+    inSession: inSession({ latestAction: l.latestAction, lastChange: l.dataThrough, sessionStarts: sessionStarts.filter((s) => s.state === l.state).map((s) => s.startDate) }, now),
+  }));
+  const sitting = states.filter((s) => s.inSession).length;
   const runs: Run[] = rows;
   const daily = judgeDaily(runs, now);
   const state = judge(STATE_DAILY, runs.filter((r) => r.job === STATE_DAILY.job), now, true);
@@ -167,23 +180,24 @@ async function Status() {
         <div className="container opens">
           <div className="head">
             <h2>State legislatures, every day</h2>
-            <p className="lead">A second run at 11:00 UTC asks Open States what changed in each legislature since the last time.</p>
+            <p className="lead">
+              A second run at 11:00 UTC asks Open States what changed since the last time: every day for a legislature in session, once a week
+              for one that is not.
+            </p>
           </div>
           <Loads verdicts={[state]} now={now} caption="The daily load of state legislature data" />
           <p className="gist">
-            {behind.length === 0
-              ? `All ${states.length} legislatures were checked for changes in the last ${LATE_HOURS} hours.`
-              : behind.length === states.length
-                ? `None of the ${states.length} legislatures was checked for changes in the last ${LATE_HOURS} hours.`
-                : `${states.length - behind.length} of ${states.length} legislatures were checked for changes in the last ${LATE_HOURS} hours.`}
+            {`${sitting} of ${states.length} legislatures look to be in session and are checked daily; the other ${states.length - sitting} are checked weekly. `}
+            {behind.length === 0 ? "All were checked on time." : `${behind.length} ${behind.length === 1 ? "was" : "were"} not checked on time.`}
           </p>
-          {behind.length > 0 && behind.length < states.length && (
+          {behind.length > 0 && behind.length <= 20 && (
             <div className="table-wrap">
               <table className="stack status">
-                <caption className="status__caption">Legislatures not checked lately</caption>
+                <caption className="status__caption">Legislatures not checked on time</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Legislature not checked lately</th>
+                    <th scope="col">Legislature not checked on time</th>
+                    <th scope="col">In session</th>
                     <th scope="col">Last checked for changes</th>
                   </tr>
                 </thead>
@@ -193,6 +207,7 @@ async function Status() {
                       <th scope="row" className="what">
                         {stateName(s.state)}
                       </th>
+                      <td data-label="In session">{s.inSession ? "Yes, checked daily" : "No, checked weekly"}</td>
                       <td data-label="Last checked for changes">
                         <When at={s.updatesCheckedAt} now={now} />
                       </td>

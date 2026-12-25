@@ -117,9 +117,15 @@ describe("saying how long ago", () => {
   });
 });
 
-describe("state legislatures not checked lately", () => {
-  it("lists those past a day and a half, the oldest first, and those never checked before all", () => {
-    const states = [{ state: "OH", updatesCheckedAt: at(3) }, { state: "GA", updatesCheckedAt: at(150) }, { state: "TX", updatesCheckedAt: at(40) }, { state: "PR", updatesCheckedAt: null }];
+describe("state legislatures not checked on time", () => {
+  it("expects a daily check of one in session and a weekly check of one that is not", () => {
+    const states = [
+      { state: "OH", updatesCheckedAt: at(3), inSession: true },
+      { state: "TX", updatesCheckedAt: at(40), inSession: true },
+      { state: "DE", updatesCheckedAt: at(6 * 24), inSession: false },
+      { state: "GA", updatesCheckedAt: at(8 * 24), inSession: false },
+      { state: "PR", updatesCheckedAt: null, inSession: false },
+    ];
     expect(lateStates(states, now).map((s) => s.state)).toEqual(["PR", "GA", "TX"]);
   });
 });
