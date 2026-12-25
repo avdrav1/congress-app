@@ -137,8 +137,10 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
                 <p className="meta">
                   Written by an AI model from <a href={plain.textUrl}>the text of the bill</a>
                   {plain.versionType ? ` at the stage "${plain.versionType}"` : ""}
-                  {plain.versionDate ? `, ${formatMoment(plain.versionDate)}` : ""}. It can contain mistakes. The text and the
-                  official summary are the record.
+                  {plain.versionDate ? `, ${formatMoment(plain.versionDate)}` : ""}.
+                  {plain.parts > 1 &&
+                    ` The text is too long for the model to read at once, so it was read in ${plain.parts} parts, cut where a division or title begins. The summary was written from notes on each part and then checked against every part, so it may miss how provisions in different parts bear on each other.`}{" "}
+                  It can contain mistakes. The text and the official summary are the record.
                 </p>
                 {bill.summaryHtml && (
                   <details className="more source">

@@ -224,7 +224,7 @@ export async function getPlainSummary(billId: string) {
   if (!plainSummariesOn()) return null;
   return db.billSummary.findUnique({
     where: { billId },
-    select: { headline: true, points: true, versionType: true, versionDate: true, textUrl: true },
+    select: { headline: true, points: true, versionType: true, versionDate: true, textUrl: true, parts: true },
   });
 }
 

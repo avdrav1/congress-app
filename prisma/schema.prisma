@@ -340,6 +340,9 @@ model BillSummary {
   textUrl     String
   textHash    String
   model       String
+  /// How many parts the text was read in. More than one for a text too long
+  /// to read at once: the summary was written from notes on each part.
+  parts       Int       @default(1)
   createdAt   DateTime  @default(now())
 }
 

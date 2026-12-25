@@ -114,6 +114,7 @@ async function main() {
         textUrl: v.url,
         textHash: sha256(text),
         model: SUMMARY_MODEL,
+        parts: parts?.length ?? 1,
         createdAt: new Date(),
       };
       await db.billSummary.upsert({ where: { billId: bill.id }, create: { billId: bill.id, ...data }, update: data });
