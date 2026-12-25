@@ -95,7 +95,7 @@ function Loads({ verdicts, now, caption }: { verdicts: Verdict[]; now: Date; cap
 async function Status() {
   // Read at the time of asking, never from a stored copy: a status page that is itself out of date is worse than none.
   await connection();
-  const [rows, legislatures, sessionStarts, billSummary, stateText, stateSummary, stateTopic] = await Promise.all([
+  const [rows, legislatures, sessionStarts, billSummary, stateSummary, stateTopic] = await Promise.all([
     db.ingestRun.findMany({ orderBy: { startedAt: "desc" }, take: 4000, select: { job: true, startedAt: true, finishedAt: true, ok: true, error: true } }),
     // Each legislature with the newest action on any of its bills, leaving out dates still to come: the signs the daily load goes by.
     db.$queryRaw<{ state: string; updatesCheckedAt: Date | null; dataThrough: Date | null; latestAction: Date | null }[]>`
@@ -104,7 +104,6 @@ async function Status() {
       from "StateLegislature" l order by l.state`,
     db.stateSession.findMany({ select: { state: true, startDate: true } }),
     db.billSummary.aggregate({ _max: { createdAt: true } }),
-    db.stateBillFullText.aggregate({ _max: { fetchedAt: true } }),
     db.stateBillSummary.aggregate({ _max: { createdAt: true } }),
     db.stateBillTopic.aggregate({ _max: { createdAt: true } }),
   ]);
@@ -125,7 +124,7 @@ async function Status() {
   const behind = lateStates(states, now);
   const written = [
     { name: "Plain-English summaries of bills in Congress", at: billSummary._max.createdAt },
-    { name: "State bill texts", at: stateText._max.fetchedAt },
+    // The words of state bills are kept only on the machine that writes the summaries, so there is no date for them here.
     { name: "Plain-English summaries of state bills", at: stateSummary._max.createdAt },
     { name: "State bill topics", at: stateTopic._max.createdAt },
   ];
@@ -225,7 +224,7 @@ async function Status() {
           <div className="head">
             <h2>Written from the data</h2>
             <p className="lead">
-              Summaries, topics and state bill texts are added only when there is something new to work on, and no log is kept of the runs. So this
+              Summaries and topics are added only when there is something new to work on, and no log is kept of the runs. So this
               shows when each last added anything, not whether it is behind.
             </p>
           </div>
