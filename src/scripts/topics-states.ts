@@ -4,9 +4,11 @@
  *
  *   pnpm topics:states [--limit N] [--state GA] [--batch 50] [--concurrency N] [--stop-at 0.7] [--from FILE]
  *
- * Takes bills, proposed bills and constitutional amendments in sessions marked
- * current that have no topic yet, or whose title has changed since, one state
- * at a time so that each state is finished before the next is started.
+ * Takes bills, proposed bills and constitutional amendments that have no topic
+ * yet, or whose title has changed since, in sessions marked current and in
+ * each legislature's latest two regular sessions, which the pages compare.
+ * Current sessions come first, then the rest, one state at a time so that
+ * each state is finished before the next is started.
  * --limit is a number of bills. --stop-at ends the run once that share of any
  * of the plan's limits is used. Safe to stop and re-run: each batch is saved as
  * it comes back, and a bill the model skipped is asked about again next time.
@@ -21,7 +23,7 @@ import "dotenv/config";
 import { readFileSync } from "node:fs";
 import { countUse, LimitReached, planUse, readClaudeCodeEvents, runClaudeCode } from "../lib/claude-code";
 import { db } from "../lib/db";
-import { readBillLines, readTopics, STATE_TOPIC_MODEL, TOPIC_KINDS, TOPIC_SCHEMA, topicPrompt, topicSystemPrompt, type TopicBill } from "../lib/state-topics";
+import { COMPARED_SESSIONS_SQL, readBillLines, readTopics, STATE_TOPIC_MODEL, TOPIC_KINDS, TOPIC_SCHEMA, topicPrompt, topicSystemPrompt, type TopicBill } from "../lib/state-topics";
 
 const arg = (name: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -54,14 +56,20 @@ async function main() {
   const from = arg("from");
   const bills = from
     ? readBillLines(readFileSync(from, "utf8")).filter((b) => !state || b.state === state).slice(0, limit)
-    : await db.$queryRaw<Row[]>`
+    : // The session list is fixed text from the code; the state and the limit go in as parameters.
+      await db.$queryRawUnsafe<Row[]>(
+        `
     select b.id, b.state, b.title
     from "StateBill" b join "StateSession" s on s.id = b."sessionId"
-    where s.active and b.kind = any(${TOPIC_KINDS})
-      and (${state}::text is null or b.state = ${state})
+    where (s.active or s.id in (select id from (${COMPARED_SESSIONS_SQL}) compared)) and b.kind = any($1)
+      and ($2::text is null or b.state = $2)
       and not exists (select 1 from "StateBillTopic" t where t."billId" = b.id and t."titleChars" = length(b.title))
-    order by b.state, b.id
-    limit ${limit}`;
+    order by (not s.active), b.state, b.id
+    limit $3`,
+        TOPIC_KINDS,
+        state,
+        limit,
+      );
   const batches: Row[][] = [];
   for (let i = 0; i < bills.length; i += size) batches.push(bills.slice(i, i + size));
   console.log(`${bills.length} state bill(s) to sort with ${STATE_TOPIC_MODEL} through Claude Code, ${size} to a request, ${concurrency} requests at a time`);

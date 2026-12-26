@@ -8,7 +8,7 @@ import { parseWeek } from "./digest";
 import { plainSummariesOn } from "./queries";
 import { loadStateDigest } from "./state-digest";
 import { seatCovers } from "./state-facts";
-import { RECENT_DAYS, TOPIC_KINDS, type TopicCell } from "./state-topics";
+import { COMPARED_SESSIONS_SQL, RECENT_DAYS, TOPIC_KINDS, type SessionCell, type TopicCell } from "./state-topics";
 
 const legislatorCard = {
   id: true,
@@ -232,6 +232,21 @@ export async function getStateTopicCells(): Promise<TopicCell[]> {
     where s.active and b.kind = any(${TOPIC_KINDS})
     group by b.state, t.topic`;
   return rows.map((r) => ({ state: r.state, topic: r.topic, filed: Number(r.filed), recent: Number(r.recent), passed: Number(r.passed), law: Number(r.law) }));
+}
+
+/** Bills in each legislature's latest two regular sessions, counted by session and topic; a null topic is the bills not sorted yet. */
+export async function getSessionTopicCells(): Promise<SessionCell[]> {
+  "use cache";
+  cacheLife("hours");
+  // The session list is fixed text from the code, with nothing from a visitor in it.
+  const rows = await db.$queryRawUnsafe<{ state: string; n: bigint; name: string; startDate: Date | null; endDate: Date | null; active: boolean; topic: string | null; filed: bigint }[]>(`
+    with compared as (${COMPARED_SESSIONS_SQL})
+    select c.state, c.n, c.name, c."startDate", c."endDate", c.active, t.topic, count(*) as filed
+    from compared c join "StateBill" b on b."sessionId" = c.id
+      left join "StateBillTopic" t on t."billId" = b.id
+    where b.kind in (${TOPIC_KINDS.map((k) => `'${k}'`).join(", ")})
+    group by c.state, c.n, c.name, c."startDate", c."endDate", c.active, t.topic`);
+  return rows.map((r) => ({ state: r.state, n: Number(r.n), session: r.name, start: r.startDate, end: r.endDate, active: r.active, topic: r.topic, filed: Number(r.filed) }));
 }
 
 export const TOPIC_BILLS_SHOWN = 12;

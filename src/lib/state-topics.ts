@@ -423,3 +423,143 @@ export function topicGrid(cells: TopicCell[]): TopicGrid {
   }));
   return { topics, states };
 }
+
+/* ---------- This session beside the last ---------- */
+
+/**
+ * The two sessions compared in each legislature: its latest regular session
+ * with enough bills to work out shares, and the regular session before that
+ * (n = 1 and 2). Special sessions are left out, by the flag and by name,
+ * because some states do not set the flag; they are called for one purpose and
+ * would say nothing about what a legislature turns to by itself. A session
+ * that has just opened takes its place once it has MIN_STATE_BILLS bills.
+ * SQL, because the sorting job and the pages must pick the same sessions.
+ */
+export const COMPARED_SESSIONS_SQL = `
+  select id, state, name, active, "startDate", "endDate", n from (
+    select s.id, s.state, s.name, s.active, s."startDate", s."endDate",
+      row_number() over (partition by s.state order by s."startDate" desc, s.id desc) as n
+    from "StateSession" s
+    where not s.special and s.name !~* 'special|called|extraordinary' and s."startDate" is not null
+      and (select count(*) from "StateBill" b where b."sessionId" = s.id and b.kind in (${TOPIC_KINDS.map((k) => `'${k}'`).join(", ")})) >= ${MIN_STATE_BILLS}
+  ) ranked where n <= 2`;
+
+/** Bills in one of a legislature's two compared sessions on one topic; topic null means not sorted yet. */
+export interface SessionCell {
+  state: string;
+  /** 1 for the latest session, 2 for the one before. */
+  n: number;
+  session: string;
+  start: Date | null;
+  end: Date | null;
+  /** Whether the legislature lists the session as current. */
+  active: boolean;
+  topic: string | null;
+  filed: number;
+}
+
+export interface SessionSide {
+  name: string;
+  start: Date | null;
+  end: Date | null;
+  active: boolean;
+  /** Bills of the kinds that are sorted, and how many of them are. */
+  bills: number;
+  sorted: number;
+}
+
+/** One topic's share of a legislature's bills in the latest session beside the one before. */
+export interface ChangeRow {
+  topic: StateTopic;
+  now: number;
+  before: number;
+  nowShare: number;
+  beforeShare: number;
+  /** The change in share, in percentage points: 0.02 is two points more. */
+  points: number;
+  /** Set against the earlier share the way a state is set against the middle state: 0 unless the change is at least MIN_GAP_BILLS bills. */
+  level: Level;
+}
+
+export interface StateChange {
+  state: string;
+  now: SessionSide;
+  before: SessionSide;
+  /** Both sessions are sorted far enough to compare. */
+  ready: boolean;
+  /** The largest rise first, the largest fall last; "other" left out. Empty until ready. */
+  rows: ChangeRow[];
+}
+
+export const CHANGE_WORDS: Record<Level, string> = {
+  [-2]: "under half its earlier share",
+  [-1]: "a smaller share",
+  [0]: "about the same share",
+  [1]: "a larger share",
+  [2]: "twice its earlier share or more",
+};
+
+/** A change in share in words: "up 2.1 points", "down 0.4 points", "no change". */
+export function pointsWords(points: number): string {
+  const x = Math.round(Math.abs(points) * 1000) / 10;
+  if (x === 0) return "no change";
+  return `${points > 0 ? "up" : "down"} ${x} point${x === 1 ? "" : "s"}`;
+}
+
+/** Each legislature that has two sessions to compare, in alphabetical order of its code. */
+export function sessionChanges(cells: SessionCell[]): StateChange[] {
+  const states = [...new Set(cells.map((c) => c.state))].sort();
+  return states.flatMap((state) => {
+    const side = (n: number): SessionSide | null => {
+      const of = cells.filter((c) => c.state === state && c.n === n);
+      if (!of.length) return null;
+      const bills = of.reduce((sum, c) => sum + c.filed, 0);
+      return { name: of[0].session, start: of[0].start, end: of[0].end, active: of[0].active, bills, sorted: of.filter((c) => c.topic).reduce((sum, c) => sum + c.filed, 0) };
+    };
+    const now = side(1);
+    const before = side(2);
+    if (!now || !before) return [];
+    const enough = (s: SessionSide) => s.sorted >= MIN_STATE_BILLS && s.sorted / s.bills >= SORTED_ENOUGH;
+    const ready = enough(now) && enough(before);
+    const count = (n: number, slug: string) => cells.find((c) => c.state === state && c.n === n && c.topic === slug)?.filed ?? 0;
+    const rows = !ready
+      ? []
+      : STATE_TOPICS.filter((t) => t.slug !== OTHER)
+          .map((topic): ChangeRow => {
+            const a = count(1, topic.slug);
+            const b = count(2, topic.slug);
+            const nowShare = a / now.sorted;
+            const beforeShare = b / before.sorted;
+            const times = beforeShare > 0 ? nowShare / beforeShare : nowShare > 0 ? Infinity : 1;
+            // What the earlier share would come to among this session's bills.
+            return { topic, now: a, before: b, nowShare, beforeShare, points: nowShare - beforeShare, level: levelOf(times, a, beforeShare * now.sorted) };
+          })
+          .sort((x, y) => y.points - x.points || x.topic.label.localeCompare(y.topic.label));
+    return [{ state, now, before, ready, rows }];
+  });
+}
+
+/** The count across legislatures is shown only once this many can be compared: "rose in 2 of 3" says nothing. */
+export const MIN_COMPARED = 10;
+
+/** How one topic moved across the legislatures that can be compared. */
+export interface TopicShift {
+  topic: StateTopic;
+  /** Legislatures where it takes a larger share than last session, and a smaller one. */
+  up: number;
+  down: number;
+  /** The change in the middle legislature, in percentage points as a fraction. */
+  middle: number | null;
+}
+
+/** One row per topic over the legislatures ready to compare, the topic that rose in the most of them first. */
+export function topicShifts(changes: StateChange[]): { rows: TopicShift[]; compared: number; waiting: number } {
+  const ready = changes.filter((c) => c.ready);
+  const rows = STATE_TOPICS.filter((t) => t.slug !== OTHER)
+    .map((topic) => {
+      const of = ready.map((c) => c.rows.find((r) => r.topic.slug === topic.slug)!);
+      return { topic, up: of.filter((r) => r.level > 0).length, down: of.filter((r) => r.level < 0).length, middle: median(of.map((r) => r.points)) };
+    })
+    .sort((a, b) => b.up - b.down - (a.up - a.down) || b.up - a.up || a.topic.label.localeCompare(b.topic.label));
+  return { rows, compared: ready.length, waiting: changes.length - ready.length };
+}

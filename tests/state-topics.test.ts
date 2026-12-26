@@ -4,8 +4,7 @@ import { ISSUES } from "../src/lib/issues";
 import {
   coverage, median, MIN_RECENT_BILLS, MIN_STATE_BILLS, OTHER, percentWords, portion, readBillLines, readTopics, STATE_TOPICS, stateRows, stateTopic, timesWords,
   TITLE_MAX, TOPIC_SCHEMA, topicPrompt, topicRows, topicSystemPrompt, type TopicCell,
-  levelOf, MIN_GAP_BILLS, MIN_STANDOUT_BILLS, roundEnd, standouts, statePath, topicGrid, topicsOfState,
-} from "../src/lib/state-topics";
+  levelOf, MIN_GAP_BILLS, MIN_STANDOUT_BILLS, roundEnd, standouts, statePath, topicGrid, topicsOfState, pointsWords, sessionChanges, topicShifts, type SessionCell } from "../src/lib/state-topics";
 
 const cell = (state: string, topic: string | null, filed: number, more: Partial<TopicCell> = {}): TopicCell => ({ state, topic, filed, recent: 0, passed: 0, law: 0, ...more });
 
@@ -250,5 +249,70 @@ describe("the state-by-topic grid", () => {
     // Too few bills for a share, so no level; and a topic no state has is left blank everywhere.
     expect(health("GU")).toMatchObject({ filed: 4, share: null, level: null });
     expect(grid.states.every((s) => s.cells.length === STATE_TOPICS.length && s.cells[5].level === null)).toBe(true);
+  });
+});
+
+describe("this session beside the last", () => {
+  const side = (state: string, n: number, counts: Record<string, number>, unsorted = 0, active = n === 1): SessionCell[] =>
+    [...Object.entries(counts), ...(unsorted ? [[null, unsorted] as const] : [])].map(([topic, filed]) => ({
+      state,
+      n,
+      session: n === 1 ? "2026 Regular Session" : "2025 Regular Session",
+      start: new Date(n === 1 ? "2026-01-14" : "2025-01-08"),
+      end: null,
+      active,
+      topic: topic as string | null,
+      filed: filed as number,
+    }));
+
+  it("works out each topic's share then and now, the largest rise first", () => {
+    const cells = [...side("OH", 1, { housing: 30, health: 40, taxes: 30 }), ...side("OH", 2, { housing: 20, health: 120, taxes: 60 })];
+    const [oh] = sessionChanges(cells);
+    expect(oh).toMatchObject({ state: "OH", ready: true, now: { bills: 100, sorted: 100, active: true }, before: { bills: 200, sorted: 200, active: false } });
+    expect(oh.rows[0].topic.slug).toBe("housing");
+    const housing = oh.rows[0];
+    expect(housing).toMatchObject({ now: 30, before: 20, nowShare: 0.3, beforeShare: 0.1, level: 2 });
+    expect(housing.points).toBeCloseTo(0.2);
+    const health = oh.rows.at(-1)!;
+    expect(health).toMatchObject({ topic: { slug: "health" }, level: -1 });
+    expect(health.points).toBeCloseTo(-0.2);
+    expect(oh.rows.find((r) => r.topic.slug === "taxes")!.level).toBe(0);
+    expect(oh.rows.some((r) => r.topic.slug === "other")).toBe(false);
+  });
+
+  it("calls a change of a few bills no change, and a topic new this session a rise", () => {
+    const [a] = sessionChanges([...side("SD", 1, { health: 96, housing: 4 }), ...side("SD", 2, { health: 99, housing: 1 })]);
+    expect(a.rows.find((r) => r.topic.slug === "housing")!.level).toBe(0);
+    const [b] = sessionChanges([...side("SD", 1, { health: 80, housing: 20 }), ...side("SD", 2, { health: 100 })]);
+    expect(b.rows.find((r) => r.topic.slug === "housing")!.level).toBe(2);
+  });
+
+  it("waits until both sessions are sorted far enough, and needs two sessions", () => {
+    const [waiting] = sessionChanges([...side("TX", 1, { health: 100 }), ...side("TX", 2, { health: 50 }, 50)]);
+    expect(waiting).toMatchObject({ ready: false, rows: [], before: { bills: 100, sorted: 50 } });
+    expect(sessionChanges(side("WY", 1, { health: 100 }))).toEqual([]);
+  });
+
+  it("counts across legislatures where each topic rose and fell", () => {
+    const changes = sessionChanges([
+      ...side("OH", 1, { housing: 30, health: 70 }),
+      ...side("OH", 2, { housing: 10, health: 90 }),
+      ...side("PA", 1, { housing: 40, health: 60 }),
+      ...side("PA", 2, { housing: 20, health: 80 }),
+      ...side("TX", 1, { health: 100 }),
+      ...side("TX", 2, { health: 50 }, 50),
+    ]);
+    const { rows, compared, waiting } = topicShifts(changes);
+    expect({ compared, waiting }).toEqual({ compared: 2, waiting: 1 });
+    expect(rows[0]).toMatchObject({ topic: { slug: "housing" }, up: 2, down: 0 });
+    expect(rows[0].middle).toBeCloseTo(0.2);
+    expect(rows.at(-1)).toMatchObject({ topic: { slug: "health" }, up: 0, down: 2 });
+  });
+
+  it("puts a change in share into words", () => {
+    expect(pointsWords(0.021)).toBe("up 2.1 points");
+    expect(pointsWords(-0.004)).toBe("down 0.4 points");
+    expect(pointsWords(0.01)).toBe("up 1 point");
+    expect(pointsWords(0.0002)).toBe("no change");
   });
 });

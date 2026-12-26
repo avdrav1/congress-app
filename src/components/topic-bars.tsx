@@ -21,7 +21,7 @@ export interface TopicBar {
  * dark. A row can carry a tick to compare its bar with. The table under the
  * chart has the figures, and each bar says its own in words.
  */
-export function TopicBars({ rows, end, axis, ticks, mark, label }: { rows: TopicBar[]; end: number; axis: string; ticks: [string, string, string]; mark?: string; label: string }) {
+export function TopicBars({ rows, end, axis, ticks, mark, only, label }: { rows: TopicBar[]; end: number; axis: string; ticks: [string, string, string]; mark?: string; /** The one thing the bars measure, when they are not split into filed, passed and law. */ only?: string; label: string }) {
   if (!rows.some((r) => r.filed > 0)) return null;
   const at = (v: number) => `${Math.min(100, (100 * v) / end)}%`;
   return (
@@ -30,16 +30,20 @@ export function TopicBars({ rows, end, axis, ticks, mark, label }: { rows: Topic
         <ul className="map__key">
           <li>
             <span className="map__swatch stepbars__s--committee" aria-hidden="true" />
-            filed
+            {only ?? "filed"}
           </li>
-          <li>
-            <span className="map__swatch stepbars__s--chamber" aria-hidden="true" />
-            passed a chamber
-          </li>
-          <li>
-            <span className="map__swatch stepbars__s--law" aria-hidden="true" />
-            became law
-          </li>
+          {!only && (
+            <>
+              <li>
+                <span className="map__swatch stepbars__s--chamber" aria-hidden="true" />
+                passed a chamber
+              </li>
+              <li>
+                <span className="map__swatch stepbars__s--law" aria-hidden="true" />
+                became law
+              </li>
+            </>
+          )}
           {mark && (
             <li>
               <span className="stepbars__markkey" aria-hidden="true" />

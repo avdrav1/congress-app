@@ -413,6 +413,11 @@ td.act { width: 1%; white-space: nowrap; }
 /* A tick to compare a bar with: it stands a little taller than the bar and keeps a paper edge, so it shows on any shade. */
 .stepbars__mark { position: absolute; inset-block: -4px; width: 2px; margin-left: -1px; background: var(--color-ink); box-shadow: 0 0 0 1px var(--color-paper); }
 .stepbars__markkey { display: inline-block; width: 2px; height: 1rem; margin-inline: 0.4375rem; background: var(--color-ink); flex: none; }
+/* Topics that rose or fell since last session: bars from a centre line, in the grid's two hues. */
+.shifts { margin: 0 0 var(--space-xl); }
+.shifts__track { background: var(--color-paper-3); }
+.shifts__track::after { content: ""; position: absolute; inset-block: -3px; left: 50%; width: 1px; background: var(--color-ink); }
+.shifts__s { position: absolute; inset-block: 0; min-width: 2px; }
 /* The data status page. A mark is a word with a sign before it, so it never rests on colour. */
 .status__caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .status__feeds { display: block; margin-top: var(--space-2xs); }

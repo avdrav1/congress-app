@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { SessionChange } from "@/components/session-change";
 import { TopicBars } from "@/components/topic-bars";
 import { TopicNote } from "@/components/topic-note";
 import { STATE_NAMES, stateName } from "@/lib/format";
 import { addressed } from "@/lib/site";
-import { getStateTopicCells } from "@/lib/state-queries";
-import { MIN_RECENT_BILLS, MIN_STATE_BILLS, percentWords, RECENT_DAYS, roundEnd, standouts, statePath, timesWords, topicInWords, topicsOfState, type StateTopicRow } from "@/lib/state-topics";
+import { getSessionTopicCells, getStateTopicCells } from "@/lib/state-queries";
+import { MIN_RECENT_BILLS, MIN_STATE_BILLS, sessionChanges, percentWords, RECENT_DAYS, roundEnd, standouts, statePath, timesWords, topicInWords, topicsOfState, type StateTopicRow } from "@/lib/state-topics";
 
 /** The state an address names: two lower-case letters of a state on record. */
 function stateOf(segment: string): string | null {
@@ -46,7 +47,9 @@ async function State({ params }: Pick<PageProps<"/state/[state]">, "params">) {
   const state = stateOf((await params).state);
   if (!state) notFound();
   const place = stateName(state);
-  const { counted, rows, all, passed, law, recent, coverage } = topicsOfState(await getStateTopicCells(), state);
+  const [cells, sessionCells] = await Promise.all([getStateTopicCells(), getSessionTopicCells()]);
+  const { counted, rows, all, passed, law, recent, coverage } = topicsOfState(cells, state);
+  const change = sessionChanges(sessionCells.filter((c) => c.state === state))[0] ?? null;
   const shares = all >= MIN_STATE_BILLS;
   const above = standouts(rows);
   // With shares the bars are fractions of the state's bills, so the middle state can be marked on them; without, plain counts.
@@ -178,6 +181,21 @@ async function State({ params }: Pick<PageProps<"/state/[state]">, "params">) {
           <TopicNote coverage={coverage} />
         </div>
       </section>
+
+      {change && (
+        <section className="section">
+          <div className="container opens">
+            <div className="head">
+              <h2>Compared with last session</h2>
+              <p className="lead">
+                The share of {place}&rsquo;s bills on each topic in its latest regular session, set beside the regular session before it. The
+                topic that gained the most is first.
+              </p>
+            </div>
+            <SessionChange place={place} change={change} />
+          </div>
+        </section>
+      )}
     </>
   );
 }

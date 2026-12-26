@@ -4,10 +4,11 @@ import { Suspense } from "react";
 import { TopicBars } from "@/components/topic-bars";
 import { TopicGrid } from "@/components/topic-grid";
 import { TopicNote } from "@/components/topic-note";
+import { TopicShifts } from "@/components/topic-shifts";
 import { stateName } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
-import { getStateTopicCells } from "@/lib/state-queries";
-import { MIN_RECENT_BILLS, percentWords, RECENT_DAYS, roundEnd, statePath, topicGrid, topicRows } from "@/lib/state-topics";
+import { getSessionTopicCells, getStateTopicCells } from "@/lib/state-queries";
+import { MIN_RECENT_BILLS, percentWords, RECENT_DAYS, roundEnd, statePath, topicGrid, topicRows, MIN_COMPARED, pointsWords, sessionChanges, topicShifts } from "@/lib/state-topics";
 
 export const metadata: Metadata = {
   title: "What state legislatures are working on",
@@ -26,7 +27,8 @@ export default function StateTopicsPage() {
 const number = (n: number) => n.toLocaleString("en-US");
 
 async function Topics() {
-  const [cells, district] = await Promise.all([getStateTopicCells(), readDistrict()]);
+  const [cells, district, sessionCells] = await Promise.all([getStateTopicCells(), readDistrict(), getSessionTopicCells()]);
+  const shifts = topicShifts(sessionChanges(sessionCells));
   const { rows, sorted, recent, coverage } = topicRows(cells);
   const lately = recent >= MIN_RECENT_BILLS;
   const end = roundEnd(Math.max(...rows.map((r) => r.filed), 0));
@@ -133,6 +135,58 @@ async function Topics() {
           <TopicNote coverage={coverage} />
         </div>
       </section>
+
+      {shifts.compared >= MIN_COMPARED && (
+        <section className="section">
+          <div className="container opens">
+            <div className="head">
+              <h2>Since last session</h2>
+              <p className="lead">
+                In how many legislatures each topic takes a larger or a smaller share of the bills than it did in the regular session
+                before. {shifts.compared} {shifts.compared === 1 ? "legislature has" : "legislatures have"} both sessions sorted
+                {shifts.waiting > 0 ? `; ${shifts.waiting} more will be added as their earlier sessions are sorted` : ""}. Each
+                legislature&rsquo;s own page has its figures.
+              </p>
+            </div>
+            <TopicShifts rows={shifts.rows} compared={shifts.compared} />
+            <div className="table-wrap">
+              <table className="stack">
+                <thead>
+                  <tr>
+                    <th scope="col">Topic</th>
+                    <th scope="col">Share fell</th>
+                    <th scope="col">Share rose</th>
+                    <th scope="col">Change in the middle legislature</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shifts.rows.map((r) => (
+                    <tr key={r.topic.slug}>
+                      <th scope="row" className="what">
+                        <Link href={`/state/topics/${r.topic.slug}`}>{r.topic.label}</Link>
+                      </th>
+                      <td className="figure" data-label="Share fell">
+                        {r.down} of {shifts.compared}
+                      </td>
+                      <td className="figure" data-label="Share rose">
+                        {r.up} of {shifts.compared}
+                      </td>
+                      <td className="figure" data-label="Change in the middle legislature">
+                        {r.middle !== null ? pointsWords(r.middle) : ""}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="source meta">
+              Each legislature&rsquo;s latest regular session is set beside its regular session before that; special sessions are left out.
+              Shares are compared, not counts, and a rise or fall is counted only when it comes to at least five bills and a quarter of the
+              earlier share. Sessions still open can change as more bills are filed.
+            </p>
+          </div>
+        </section>
+      )}
 
       {coverage.counted.length > 0 && (
         <section className="section">
