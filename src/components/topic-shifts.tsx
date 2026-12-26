@@ -5,10 +5,12 @@ import { pointsWords, type TopicShift } from "@/lib/state-topics";
  * Each topic across the legislatures: in how many it takes a larger share of
  * the bills than last session, and in how many a smaller one. Bars run from a
  * centre line, smaller to the left and larger to the right, in the two hues
- * the grid uses for below and above. Each row gives its figures in words.
+ * the grid uses for below and above. The longest bar fills its side, so the
+ * lengths compare topics with each other; each row gives its counts in words.
  */
 export function TopicShifts({ rows, compared }: { rows: TopicShift[]; compared: number }) {
-  const at = (n: number) => `${(50 * n) / Math.max(compared, 1)}%`;
+  const most = Math.max(1, ...rows.map((r) => Math.max(r.up, r.down)));
+  const at = (n: number) => `${(50 * n) / most}%`;
   return (
     <figure className="shifts">
       <figcaption className="label">
