@@ -65,3 +65,21 @@ describe("district cookie", () => {
     }
   });
 });
+
+describe("reading a bill number", () => {
+  it("reads the ways people write one", async () => {
+    const { readBillNumber } = await import("../src/lib/format");
+    expect(readBillNumber("H.R. 4405")).toEqual({ type: "hr", number: 4405 });
+    expect(readBillNumber("hr4405")).toEqual({ type: "hr", number: 4405 });
+    expect(readBillNumber(" S 2557 ")).toEqual({ type: "s", number: 2557 });
+    expect(readBillNumber("H. Con. Res. 14")).toEqual({ type: "hconres", number: 14 });
+    expect(readBillNumber("S.J.Res. 7")).toEqual({ type: "sjres", number: 7 });
+  });
+  it("leaves words alone", async () => {
+    const { readBillNumber } = await import("../src/lib/format");
+    expect(readBillNumber("Epstein Files Transparency")).toBeNull();
+    expect(readBillNumber("section 230")).toBeNull();
+    expect(readBillNumber("hr")).toBeNull();
+    expect(readBillNumber("")).toBeNull();
+  });
+});

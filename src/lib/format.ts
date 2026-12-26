@@ -82,6 +82,15 @@ export function billLabel(type: string, number: number): string {
   return `${BILL_PREFIX[type] ?? type.toUpperCase()} ${number}`;
 }
 
+/**
+ * Reads a bill number as people write it: "H.R. 4405", "hr4405", "S 2557",
+ * "H. Con. Res. 14". Null when the words are not a bill number.
+ */
+export function readBillNumber(words: string): { type: string; number: number } | null {
+  const m = /^(hr|s|hjres|sjres|hconres|sconres|hres|sres)(\d{1,5})$/.exec(words.toLowerCase().replace(/[.\s]/g, ""));
+  return m ? { type: m[1], number: Number(m[2]) } : null;
+}
+
 /** The public page for a roll call, rather than the XML file it was loaded from. */
 export function votePage(v: { chamber: string; sourceUrl: string; rollNumber: number; votedAt: Date }): string {
   if (v.chamber === "SENATE") return v.sourceUrl.replace(/\.xml$/, ".htm");

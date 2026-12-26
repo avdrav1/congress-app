@@ -36,6 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               Suffragia
             </Link>
             <nav className="site-nav__links" aria-label="Main">
+              <Link href="/bills">Bills</Link>
               <Link href="/digest">Weekly digest</Link>
               <Link href="/funnel">How far bills get</Link>
               <Link href="/omnibus">Biggest laws</Link>

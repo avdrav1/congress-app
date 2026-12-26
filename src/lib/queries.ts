@@ -8,6 +8,7 @@ import { db } from "./db";
 import { addDays, latestWeek, loadDigest, movedBills, parseWeek, weekKey } from "./digest";
 import { buildFunnel, LAWMAKING_TYPES, STAGE_CODES, stageOf, type BillForFunnel } from "./funnel";
 import { areasFor } from "./issues";
+import { readBillNumber } from "./format";
 import { enactedDates } from "./laws";
 import { actionNamesCommittee, buildTimeline, countNear, giverKind, type GiverKind } from "./money";
 import { amendmentAgreed, decodeLines, orderVersions, redline } from "./redline";
@@ -330,6 +331,64 @@ export async function getFunnel(congress: number) {
       chamber: names.get(g.key)?.chamber ?? null,
     })),
   };
+}
+
+export const BILLS_PER_PAGE = 25;
+
+export interface BillSearch {
+  /** Words from a title, or a bill number such as "H.R. 4405". Empty lists the latest to move. */
+  query: string;
+  /** One Congress, or null for every Congress on record. */
+  congress: number | null;
+  /** Only bills that became law. */
+  laws: boolean;
+  page: number;
+}
+
+/** The Congresses that have bills on record, newest first. */
+export async function getBillCongresses(): Promise<number[]> {
+  "use cache";
+  cacheLife("hours");
+  const rows = await db.bill.groupBy({ by: ["congressNumber"], orderBy: { congressNumber: "desc" } });
+  return rows.map((r) => r.congressNumber);
+}
+
+/**
+ * Bills in Congress that match. A bill number finds that number in each
+ * Congress, newest first. Words are looked for in titles: the closest title
+ * first (a short title made of the words beats a long one that holds them),
+ * then laws, then the latest to move. `more` says whether another page follows.
+ */
+export async function searchBills({ query, congress, laws, page }: BillSearch) {
+  "use cache";
+  cacheLife("hours");
+  const q = query.trim().slice(0, 200);
+  const skip = (Math.max(1, Math.min(page, 400)) - 1) * BILLS_PER_PAGE;
+  const take = BILLS_PER_PAGE + 1;
+  const where = { ...(congress ? { congressNumber: congress } : {}), ...(laws ? { lawNumber: { not: null } } : {}) };
+  const select = {
+    id: true, type: true, number: true, title: true, congressNumber: true, lawNumber: true, lawType: true,
+    latestActionDate: true, latestActionText: true,
+  } as const;
+  const order = [{ latestActionDate: { sort: "desc", nulls: "last" } }, { id: "asc" }] as const;
+  const paged = <T,>(rows: T[]) => ({ bills: rows.slice(0, BILLS_PER_PAGE), more: rows.length > BILLS_PER_PAGE });
+
+  const numbered = readBillNumber(q);
+  if (!q || numbered) {
+    return paged(await db.bill.findMany({ where: { ...where, ...(numbered ?? {}) }, orderBy: [...order], skip, take, select }));
+  }
+  const hits = await db.$queryRaw<{ id: string }[]>`
+    select b.id from "Bill" b, websearch_to_tsquery('english', ${q}) query
+     where to_tsvector('english', b."title") @@ query
+       and (${congress}::int is null or b."congressNumber" = ${congress})
+       and (not ${laws} or b."lawNumber" is not null)
+     order by (lower(b."title") = lower(${q})) desc,
+              round(ts_rank(to_tsvector('english', b."title"), query, 2)::numeric, 3) desc,
+              (b."lawNumber" is not null) desc, b."latestActionDate" desc nulls last, b.id
+     offset ${skip} limit ${take}`;
+  const rows = await db.bill.findMany({ where: { id: { in: hits.map((h) => h.id) } }, select });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return paged(hits.flatMap((h) => byId.get(h.id) ?? []));
 }
 
 const lawRow = { id: true, type: true, number: true, title: true, congressNumber: true, lawNumber: true, lawType: true, latestActionDate: true } as const;

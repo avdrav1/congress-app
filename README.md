@@ -80,6 +80,7 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/members/[id]` | A member's latest votes, committees, and bills sponsored and cosponsored; for your own members, a button to call about each vote; and what callers report about the office |
 | `/votes/[id]` | One roll call: the question, the result, how your members voted with a button to call each office, and what callers report |
 | `/admin/reports` | What callers wrote, waiting to be approved or rejected. Needs `ADMIN_PASSWORD` |
+| `/bills` | Browse and search every bill in Congress: `?q=` words in a title or a bill number such as `H.R. 4405`, `?congress=119`, `?laws=1` for those that became law, `?page=N` |
 | `/bills/[id]` | What a bill does, where it stands, the roll calls on it and how your members voted |
 | `/digest` | One week in Congress for your district and issues; `?week=YYYY-MM-DD` (a Monday) for an earlier week |
 | `/members/[id]/money` | Campaign money, lobbying reports naming their bills, House stock trades and work in Congress, month by month |

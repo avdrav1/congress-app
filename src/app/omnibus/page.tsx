@@ -62,15 +62,20 @@ async function Omnibus({ searchParams }: Pick<PageProps<"/omnibus">, "searchPara
         <section className="section">
           <div className="container opens">
             <div className="head">
-              <h2>{hits.length ? `Provisions that mention “${query}”` : `Nothing mentions “${query}”`}</h2>
+              <h2>{hits.length ? `Provisions that mention “${query}”` : `Nothing in these laws mentions “${query}”`}</h2>
               <p className="lead">
                 {hits.length
                   ? hits.length >= 40
                     ? "The 40 closest matches. Add a word to narrow the search."
                     : `${number(hits.length)} ${hits.length === 1 ? "provision" : "provisions"}, closest match first.`
-                  : "Try fewer words, or a different word for the same thing."}
+                  : `This search looks only inside the ${number(laws.length)} large laws listed below. Try fewer words, or a different word for the same thing.`}
               </p>
             </div>
+            {hits.length === 0 && (
+              <p className="note">
+                Looking for a bill or a law by its name or number? <Link href={`/bills?q=${encodeURIComponent(query)}`}>Search every bill for “{query}”</Link>.
+              </p>
+            )}
             <ProvisionHits hits={hits} lawTitles={Object.fromEntries(laws.map((l) => [l.id, l.title]))} />
           </div>
         </section>
