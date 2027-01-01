@@ -495,3 +495,17 @@ td.act { width: 1%; white-space: nowrap; }
   .trailer__film--wide { display: none; }
   .trailer__film--tall { display: block; }
 }
+
+/* Traffic: counts as tables, each with a bar */
+.traffic__table { margin-top: var(--space-2xl); }
+.traffic__caption { font-size: var(--text-title); margin-bottom: var(--space-md); }
+.traffic__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--gap-columns); }
+.traffic__cell { width: 38%; vertical-align: middle; }
+.traffic__bar { display: block; height: 10px; background: var(--color-paper-3); }
+.traffic__bar span { display: block; height: 100%; background: var(--color-ink); }
+.traffic__days { display: flex; align-items: flex-end; gap: 3px; height: 160px; margin: 0; padding: 0; list-style: none; border-bottom: var(--rule-hair) solid var(--color-rule-2); }
+.traffic__days li { flex: 1; height: 100%; display: flex; align-items: flex-end; background: var(--color-paper-2); }
+.traffic__days li > span:first-child { display: block; width: 100%; background: var(--color-ink); }
+.traffic__span { display: flex; justify-content: space-between; margin-top: var(--space-xs); }
+.traffic__foot { margin-top: var(--space-xl); max-width: 80ch; }
+@media (max-width: 48rem) { .traffic__pair { grid-template-columns: minmax(0, 1fr); } }

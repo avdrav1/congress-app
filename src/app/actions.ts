@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { currentCongress } from "@/lib/congress";
 import { db } from "@/lib/db";
+import { countEvent } from "@/lib/traffic-db";
 import { lookupAddress, lookupZip, type District, type StateDistricts } from "@/lib/district";
 import { confirmationMail, sendMail } from "@/lib/email";
 import { STATE_NAMES, districtLabel } from "@/lib/format";
@@ -64,6 +65,7 @@ export async function findDistrict(_prev: LookupState, formData: FormData): Prom
     stateDistricts = match.stateDistricts;
   }
   await saveDistrict({ state: found.state, district: found.district }, stateDistricts);
+  await countEvent("lookup");
   redirect("/");
 }
 
@@ -72,6 +74,7 @@ export async function chooseDistrict(formData: FormData): Promise<void> {
   const district = Number(formData.get("district"));
   if (!STATE_NAMES[state] || !Number.isInteger(district) || district < 0 || district > 99) return;
   await saveDistrict({ state, district });
+  await countEvent("lookup");
   redirect("/");
 }
 
@@ -132,6 +135,7 @@ export async function subscribe(_prev: SubscribeState, formData: FormData): Prom
     const token = randomBytes(24).toString("base64url");
     const data = { ...place, issues, token, confirmSentAt: new Date(), confirmedAt: null, unsubscribedAt: null };
     await db.subscriber.upsert({ where: { email }, create: { email, ...data }, update: data });
+    await countEvent("signup");
     try {
       await sendMail(confirmationMail(email, token, districtLabel(district.state, district.district)));
     } catch (err) {
@@ -144,6 +148,9 @@ export async function subscribe(_prev: SubscribeState, formData: FormData): Prom
 
 export async function unsubscribe(formData: FormData): Promise<void> {
   const token = String(formData.get("token") ?? "");
-  if (token) await db.subscriber.updateMany({ where: { token, unsubscribedAt: null }, data: { unsubscribedAt: new Date() } });
+  if (token) {
+    const stopped = await db.subscriber.updateMany({ where: { token, unsubscribedAt: null }, data: { unsubscribedAt: new Date() } });
+    if (stopped.count) await countEvent("unsubscribe");
+  }
   redirect("/unsubscribe?done=1");
 }

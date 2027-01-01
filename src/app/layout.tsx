@@ -24,6 +24,10 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
   title: { default: "Suffragia: how your members of Congress voted", template: "%s | Suffragia" },
   description: "Find your representative and senators, and see how they voted, in plain English from the official record.",
+  // What a link to any page shows when it is shared. Each page's own title and description fill the card;
+  // the picture is src/app/opengraph-image.png unless a page names its own.
+  openGraph: { siteName: "Suffragia", type: "website", locale: "en_US" },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -104,7 +108,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               </ul>
             </div>
             <p className="legal label">
-              Not affiliated with Congress or any party. Your address is used once to find your districts and is never stored. What
+              Not affiliated with Congress or any party. Your address is used once to find your districts and is never stored. Page views are counted without cookies or anything that identifies you. What
               visitors report about calls to offices is theirs, not the official record, and is marked where it appears.{" "}
               <Link href="/status">When each source was last fetched</Link>
             </p>

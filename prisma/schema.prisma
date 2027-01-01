@@ -1029,3 +1029,29 @@ model CallReport {
   @@index([deviceHash])
   @@index([reasonStatus, reportedAt])
 }
+
+/// How many times a page was opened on one day, and from where. A count and
+/// nothing else: no visitor, address, cookie or device is recorded, so two
+/// views cannot be tied to one person. Only addresses of pages this site has
+/// are kept, without anything after a "?".
+model PageCount {
+  day    DateTime @db.Date
+  path   String
+  /// The site a visitor came from ("news.example.com"), or the name given in a
+  /// link's `utm_source`. Empty when there was none or the visitor was already here.
+  source String
+  count  Int      @default(0)
+
+  @@id([day, path, source])
+  @@index([day])
+}
+
+/// How many times something was done on one day: a district looked up, a
+/// digest asked for. The names are listed in src/lib/traffic.ts.
+model EventCount {
+  day   DateTime @db.Date
+  name  String
+  count Int      @default(0)
+
+  @@id([day, name])
+}
