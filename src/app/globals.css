@@ -191,6 +191,28 @@ td.cast { width: 9rem; }
 /* The links wrap at any width where they do not fit beside the name: eight of them need about 60rem. */
 .site-nav .container { flex-wrap: wrap; row-gap: 0; }
 .site-nav__links { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
+/* Menus in the bar */
+.site-nav__links { align-items: center; }
+.site-nav [aria-current="page"] { text-decoration-color: var(--color-accent); text-decoration-thickness: 2px; }
+.menu { position: relative; }
+.menu summary { list-style: none; cursor: pointer; color: var(--color-ink); white-space: nowrap; padding-block: var(--space-xs); }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary::after { content: ""; display: inline-block; width: 0.42em; height: 0.42em; margin-left: 0.5em; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-0.2em) rotate(45deg); }
+.menu[open] summary::after { transform: translateY(0.05em) rotate(-135deg); }
+.menu summary:hover { text-decoration: underline; text-decoration-color: var(--color-accent); text-underline-offset: 0.2em; }
+.menu ul { position: absolute; z-index: 20; top: calc(100% + var(--space-xs)); left: calc(-1 * var(--space-md)); min-width: 15rem; margin: 0; padding: var(--space-xs) 0; list-style: none; background: var(--color-paper); border: var(--rule-hair) solid var(--color-ink); border-top-width: var(--rule-heavy); }
+.menu:last-child ul { left: auto; right: 0; }
+.menu li a { display: block; padding: var(--space-sm) var(--space-md); text-decoration: none; white-space: normal; }
+.menu li a:hover { text-decoration: underline; text-decoration-color: var(--color-accent); text-underline-offset: 0.2em; }
+@media (max-width: 40rem) {
+  /* On a phone an open menu spans the bar, under the row its name is on. */
+  .site-nav .container { position: relative; }
+  .menu { position: static; }
+  .menu ul, .menu:last-child ul { left: var(--space-md); right: var(--space-md); top: 100%; }
+  /* Room for a thumb on every name in the bar. */
+  .site-nav__links { gap: 0 var(--space-md); }
+  .site-nav .wordmark, .site-nav__links > span > a, .menu summary { display: inline-flex; align-items: center; min-height: 44px; padding-block: 0; }
+}
 @media (max-width: 64rem) { .site-nav .container { padding-block: var(--space-sm); } }
 
 /* Phase 2 additions: version comparison and the bill funnel */

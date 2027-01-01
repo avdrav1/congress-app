@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { siteUrl } from "@/lib/site";
 import { Bricolage_Grotesque, Source_Serif_4 } from "next/font/google";
 import Link from "next/link";
+import { SiteMenu } from "@/components/site-menu";
 import { CallCenter } from "@/components/call-center";
 import "./globals.css";
 
@@ -39,19 +40,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Link href="/" className="wordmark" aria-label="Suffragia, home">
               Suffragia
             </Link>
-            <nav className="site-nav__links" aria-label="Main">
-              <Link href="/bills">Bills</Link>
-              <Link href="/digest">Weekly digest</Link>
-              <Link href="/funnel">How far bills get</Link>
-              <Link href="/omnibus">Biggest laws</Link>
-              <Link href="/hearings">Hearings</Link>
-              <Link href="/laws">After laws pass</Link>
-              <Link href="/state/bills">State bills</Link>
-              <Link href="/state/topics">State topics</Link>
-              <Link href="/news">In the news</Link>
-              <Link href="/trailer">Trailer</Link>
-              <a href="#sources">Sources</a>
-            </nav>
+            <SiteMenu />
           </div>
         </header>
         <main>
