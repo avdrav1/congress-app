@@ -4,7 +4,7 @@ import { absoluteUrl, addressed } from "@/lib/site";
 
 const WIDE = "/media/suffragia-trailer.mp4";
 const TALL = "/media/suffragia-trailer-vertical.mp4";
-const DESCRIPTION = "Forty seconds on what Suffragia shows: your members of Congress and how they voted, bills in plain English, the money, and what state legislatures are working on.";
+const DESCRIPTION = "Under a minute on what Suffragia shows: your members of Congress and how they voted, bills in plain English, the money, and what state legislatures are working on.";
 
 export const metadata: Metadata = {
   title: "Trailer",
@@ -29,7 +29,7 @@ export default function TrailerPage() {
     <section className="section section--first trailer">
       <div className="container">
         <div className="head">
-          <h1>Suffragia in forty seconds</h1>
+          <h1>Suffragia in under a minute</h1>
           <p className="lead">Every page in it is the site itself, with the figures as they stood in December 2026.</p>
         </div>
         <video className="trailer__film trailer__film--wide" width={1920} height={1080} poster="/media/suffragia-trailer.jpg" controls playsInline preload="none" aria-label={WHAT_IT_SHOWS}>
