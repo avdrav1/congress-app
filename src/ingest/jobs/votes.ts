@@ -170,7 +170,15 @@ export const houseVotesJob: Job = async (db, opts) => {
     while (misses < 2) {
       roll++;
       const recheck = roll > lastKnown - RECHECK_RECENT;
-      const res = await loadRoll(db, opts, src, session, roll, inDb.has(roll), recheck, look, stats);
+      let res: "ok" | "missing";
+      try {
+        res = await loadRoll(db, opts, src, session, roll, inDb.has(roll), recheck, look, stats);
+      } catch (err) {
+        // Since the end of 2026 the Clerk answers a roll call that does not exist with "HTTP 500, the vote file could
+        // not be read" where it used to say 404. Past the last roll on record that is the end of the list, not a failure.
+        if (roll <= lastKnown || !/HTTP 500/.test(String(err))) throw err;
+        res = "missing";
+      }
       misses = res === "missing" ? misses + 1 : 0;
       if (res === "ok" && roll % 100 === 0) opts.log(`house-votes: session ${session} roll ${roll}...`);
     }
