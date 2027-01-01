@@ -106,6 +106,7 @@ To keep the data current, run `pnpm ingest all` on a schedule (cron or a systemd
 | `/status` | Data status: for each load, when it last finished without an error and whether it is up to date, failing, or held up because a load it builds on failed (the daily run skips only those and carries on with the rest; the `needs` lists are in `src/lib/pipelines.ts`); which state legislatures were not checked on time (daily in session, weekly out of it, by the load's own `inSession` test). Read from the `IngestRun` log at the time of asking, never cached. A failed run's message is shown as its first line with query strings, keys and server paths removed (`safeError`) |
 | `/state/[state]` | One legislature topic by topic (`/state/oh`): the share of its bills on each, as bars with a tick for the middle state, and a table. Two lower-case letters; anything else is a 404 |
 | `/state/topics/[topic]` | One topic state by state, as a map and a table: its share of each legislature's bills against the middle state, and the latest bills and laws on it |
+| `/trailer` | The trailer, as a video: the wide cut, or the upright cut on an upright phone. The two files and their posters are in `public/media/` |
 
 The district and the chosen issues are kept in cookies, with a random id set the first time a visitor opens a call card (see below). There are no accounts.
 

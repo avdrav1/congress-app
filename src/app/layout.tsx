@@ -44,6 +44,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/laws">After laws pass</Link>
               <Link href="/state/bills">State bills</Link>
               <Link href="/state/topics">State topics</Link>
+              <Link href="/trailer">Trailer</Link>
               <a href="#sources">Sources</a>
             </nav>
           </div>

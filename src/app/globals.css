@@ -485,3 +485,13 @@ td.act { width: 1%; white-space: nowrap; }
   .strips__bars { height: 2.75rem; column-gap: 1px; }
   .strips__axis { column-gap: 1px; }
 }
+
+/* The trailer: one film in two cuts, the upright one for an upright phone */
+.trailer__film { display: block; width: 100%; height: auto; background: var(--color-ink); border: var(--rule-hair) solid var(--color-ink); }
+.trailer__film--wide { aspect-ratio: 16 / 9; }
+.trailer__film--tall { display: none; aspect-ratio: 9 / 16; }
+.trailer__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-lg); margin-top: var(--space-xl); }
+@media (max-width: 640px) and (orientation: portrait) {
+  .trailer__film--wide { display: none; }
+  .trailer__film--tall { display: block; }
+}
