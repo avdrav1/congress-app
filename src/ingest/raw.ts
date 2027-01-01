@@ -38,6 +38,8 @@ export interface FetchRawOptions {
   accept?: string;
   headers?: Record<string, string>;
   minIntervalMs?: number;
+  /** How many times to try again after a failure; the fetcher's usual number when not given. */
+  retries?: number;
   /** A JSON body, sent with POST. */
   json?: unknown;
   /** Return false to reject a response that is not the real document (soft 404s). */
@@ -87,6 +89,7 @@ export async function fetchRaw(
     accept: opts.accept,
     headers: opts.headers,
     minIntervalMs: opts.minIntervalMs,
+    retries: opts.retries,
     json: opts.json,
     etag: onDisk ? prior?.etag : null,
     lastModified: onDisk ? prior?.lastModified : null,

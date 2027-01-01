@@ -21,6 +21,8 @@ export interface Feed {
   paged?: boolean;
   /** Set for an outlet that covers one state's government: the state whose bills its articles are read for. See state-news.ts. */
   state?: string;
+  /** Set for a site that shares one limit on requests with its sister sites, which are then read slowly. */
+  sharedLimit?: boolean;
 }
 
 /** The feeds read each day. Each was checked to answer, and to carry a headline, an address and a date for every article. */

@@ -12,8 +12,15 @@ const LOOK_BACK_MAX_DAYS = 30;
 const MAX_PAGES = 150;
 /** Earlier pages are asked for slowly: they are somebody else's archive. */
 const PAGE_GAP_MS = 1200;
-/** Many of the state outlets are run by one group and share one limit on requests, so there is a pause before each of their feeds. */
-const STATE_FEED_GAP_MS = 1500;
+/**
+ * The States Newsroom's forty sites share one limit on requests. Read one
+ * every second or so, they refuse after a few hundred and go on refusing for
+ * a quarter of an hour. So their pages are asked for this far apart, and a
+ * refusal is waited out (a few times in one run at most) before trying again.
+ */
+const SHARED_GAP_MS = 5000;
+const REFUSED_WAIT_MS = 15 * 60_000;
+const REFUSED_WAITS_MAX = 4;
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /**
@@ -31,7 +38,7 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
  *
  * An outlet that covers one state is read for that state's bills as well
  * (see src/lib/state-news.ts), once NEWS_STATES=1 is set. `--state GA` reads
- * only that state's outlets, set or not.
+ * only that state's outlets, and `--state all` every state's, set or not.
  */
 export const newsJob: Job = async (db, opts) => {
   const bills = await db.bill.findMany({
@@ -131,7 +138,7 @@ export const newsJob: Job = async (db, opts) => {
   };
 
   // A state's outlets one after another, so that its bills are loaded once.
-  const feeds = (opts.state ? STATE_FEEDS.filter((f) => f.state === opts.state) : [...READ_FEEDS]).sort((x, y) => (x.state ?? "").localeCompare(y.state ?? ""));
+  const feeds = (opts.state === "ALL" ? [...STATE_FEEDS] : opts.state ? STATE_FEEDS.filter((f) => f.state === opts.state) : [...READ_FEEDS]).sort((x, y) => (x.state ?? "").localeCompare(y.state ?? ""));
 
   if (opts.reparse) {
     const bySlug = new Map(feeds.map((f) => [feedSlug(f), f]));
@@ -167,15 +174,20 @@ export const newsJob: Job = async (db, opts) => {
     : lastGood
       ? Math.max(lastGood.startedAt.getTime() - DAY, Date.now() - LOOK_BACK_MAX_DAYS * DAY)
       : Date.now() - LOOK_BACK_DAYS * DAY;
-  for (const feed of feeds) {
+  let waits = 0;
+  for (let f = 0; f < feeds.length; f++) {
+    const feed = feeds[f];
     const slug = feedSlug(feed);
     try {
-      if (feed.state) await sleep(STATE_FEED_GAP_MS);
+      if (feed.sharedLimit) await sleep(SHARED_GAP_MS);
       let previous = new Set<string>();
       for (let page = 1; page <= (feed.paged ? MAX_PAGES : 1); page++) {
         const raw = await fetchRaw(db, "news", `${slug}/${today}/p${page}.xml`, feedPage(feed, page), {
           accept: "application/rss+xml, application/atom+xml, application/xml, text/xml",
-          minIntervalMs: page > 1 ? PAGE_GAP_MS : undefined,
+          minIntervalMs: feed.sharedLimit ? SHARED_GAP_MS : page > 1 ? PAGE_GAP_MS : undefined,
+          retries: feed.sharedLimit ? 0 : undefined,
+          // A page already fetched today is not asked for again when a refused feed is taken up a second time.
+          preferStored: feed.sharedLimit,
           validate: (body) => /<(rss|feed|rdf:RDF)[\s>]/.test(body.subarray(0, 2000).toString("utf8")),
         });
         if (!raw) {
@@ -193,6 +205,13 @@ export const newsJob: Job = async (db, opts) => {
       }
       stats.feeds++;
     } catch (err) {
+      if (feed.sharedLimit && /HTTP 429/.test(String(err)) && waits < REFUSED_WAITS_MAX) {
+        waits++;
+        opts.log(`news: ${feed.outlet} refused for now (too many requests); waiting ${REFUSED_WAIT_MS / 60_000} minutes, then trying it again`);
+        await sleep(REFUSED_WAIT_MS);
+        f--;
+        continue;
+      }
       stats.feedsFailed++;
       opts.log(`news: ${feed.outlet} (${feed.url}) failed: ${err instanceof Error ? err.message : String(err)}`);
     }

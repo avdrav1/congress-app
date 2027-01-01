@@ -12,7 +12,7 @@
 import { STATE_NAMES } from "./format";
 import { FEEDS, nameForm, NAME_MAX_WORDS, weigh, words, type ArticleToRead, type Feed, type Mention, type Place } from "./news";
 
-const newsroom = (state: string, outlet: string, host: string): Feed => ({ outlet, url: `https://${host}/feed/`, kind: "news", paged: true, state });
+const newsroom = (state: string, outlet: string, host: string): Feed => ({ outlet, url: `https://${host}/feed/`, kind: "news", paged: true, state, sharedLimit: true });
 
 /**
  * Outlets that each cover one state's government, with the state. The first
