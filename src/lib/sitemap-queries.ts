@@ -25,7 +25,7 @@ export async function sitemapCounts(): Promise<SitemapCounts> {
   return { bills, stateBills: Number(stateBills[0]?.n ?? 0) };
 }
 
-const STATIC_PAGES = ["/", "/bills", "/digest", "/funnel", "/omnibus", "/hearings", "/laws", "/state/bills", "/state/topics", "/trailer"];
+const STATIC_PAGES = ["/", "/bills", "/digest", "/funnel", "/omnibus", "/hearings", "/laws", "/state/bills", "/state/topics", "/news", "/trailer"];
 /** A sitting member's further pages. */
 const MEMBER_PAGES = ["money", "works-with", "said", "hearings"];
 

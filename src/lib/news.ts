@@ -19,6 +19,8 @@ export interface Feed {
   kind: "news" | "analysis";
   /** Whether earlier pages can be asked for with `?paged=2`, as WordPress serves them. */
   paged?: boolean;
+  /** Set for an outlet that covers one state's government: the state whose bills its articles are read for. See state-news.ts. */
+  state?: string;
 }
 
 /** The feeds read each day. Each was checked to answer, and to carry a headline, an address and a date for every article. */

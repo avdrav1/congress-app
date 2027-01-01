@@ -5,6 +5,7 @@
 import { cacheLife } from "next/cache";
 import { PASSING_BELOW } from "./news";
 import { congressRange, congressStartYear, currentCongress } from "./congress";
+import { Prisma } from "../generated/prisma/client";
 import { db } from "./db";
 import { addDays, latestWeek, loadDigest, movedBills, parseWeek, weekKey } from "./digest";
 import { buildFunnel, LAWMAKING_TYPES, STAGE_CODES, stageOf, type BillForFunnel } from "./funnel";
@@ -1140,4 +1141,66 @@ export async function getDistrictSpending(state: string, district: number) {
   cacheLife("hours");
   const rows = await db.lawSpending.findMany({ where: { state, district }, orderBy: { obligated: "desc" }, select: { obligated: true, outlays: true, bill: { select: enactedRow } } });
   return rows.map((r) => ({ bill: r.bill, obligated: Number(r.obligated), outlays: Number(r.outlays) }));
+}
+
+export const NEWS_PER_PAGE = 40;
+export type NewsScope = "all" | "congress" | "states";
+
+export interface NewsRow {
+  id: number;
+  url: string;
+  headline: string;
+  outlet: string;
+  publishedAt: Date;
+  /** Bills in Congress the article names prominently. */
+  bills: { id: string; type: string; number: number; title: string }[];
+  /** State bills it names prominently. */
+  stateBills: { id: string; state: string; identifier: string; title: string }[];
+}
+
+/**
+ * Every article that names a bill prominently, the newest first, a page at a
+ * time, with the bills each names. An article reprinted under the same
+ * headline is listed once, at its earliest printing.
+ */
+export async function getNewsPage(page: number, scope: NewsScope): Promise<{ rows: NewsRow[]; more: boolean }> {
+  "use cache";
+  cacheLife("hours");
+  const federal = Prisma.sql`exists (select 1 from "NewsMention" m where m."articleId" = a.id and m.weight >= ${PASSING_BELOW})`;
+  const state = Prisma.sql`exists (select 1 from "StateNewsMention" m where m."articleId" = a.id and m.weight >= ${PASSING_BELOW})`;
+  const listed = scope === "congress" ? federal : scope === "states" ? state : Prisma.sql`(${federal} or ${state})`;
+  const articles = await db.$queryRaw<{ id: number; url: string; headline: string; outlet: string; publishedAt: Date }[]>`
+    select * from (
+      select distinct on (lower(a.headline)) a.id, a.url, a.headline, a.outlet, a."publishedAt"
+        from "NewsArticle" a where ${listed}
+       order by lower(a.headline), a."publishedAt", a.id
+    ) once
+    order by "publishedAt" desc, id desc
+    limit ${NEWS_PER_PAGE + 1} offset ${(page - 1) * NEWS_PER_PAGE}`;
+  const shown = articles.slice(0, NEWS_PER_PAGE);
+  const ids = shown.map((a) => a.id);
+  const [mentions, stateMentions] = await Promise.all([
+    scope === "states"
+      ? []
+      : db.newsMention.findMany({
+          where: { articleId: { in: ids }, weight: { gte: PASSING_BELOW } },
+          orderBy: { weight: "desc" },
+          select: { articleId: true, bill: { select: { id: true, type: true, number: true, title: true } } },
+        }),
+    scope === "congress"
+      ? []
+      : db.stateNewsMention.findMany({
+          where: { articleId: { in: ids }, weight: { gte: PASSING_BELOW } },
+          orderBy: { weight: "desc" },
+          select: { articleId: true, bill: { select: { id: true, state: true, identifier: true, title: true } } },
+        }),
+  ]);
+  return {
+    rows: shown.map((a) => ({
+      ...a,
+      bills: mentions.filter((m) => m.articleId === a.id).map((m) => m.bill),
+      stateBills: stateMentions.filter((m) => m.articleId === a.id).map((m) => m.bill),
+    })),
+    more: articles.length > NEWS_PER_PAGE,
+  };
 }

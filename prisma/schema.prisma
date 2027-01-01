@@ -823,6 +823,7 @@ model StateBill {
   sponsors StateBillSponsor[]
   votes    StateVote[]
   text     StateBillText?
+  news     StateNewsMention[]
 
   @@index([state, latestActionDate])
   @@index([latestActionDate])
@@ -1076,8 +1077,27 @@ model NewsArticle {
   publishedAt DateTime
   fetchedAt   DateTime @default(now())
   mentions    NewsMention[]
+  stateMentions StateNewsMention[]
 
   @@index([publishedAt])
+}
+
+/// One state bill an article names. Only articles from an outlet that covers one state are read for that state's bills.
+model StateNewsMention {
+  articleId Int
+  article   NewsArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  billId    String
+  bill      StateBill   @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// "number" (HB 651, House Bill 651) or "name" (a title that is a name: "Luke Barrett Act").
+  by        String
+  matched   String
+  /// Where it was found: "headline", "summary" or "text".
+  place     String
+  /// As for NewsMention: below 10 it is a passing mention, and not listed.
+  weight    Int         @default(0)
+
+  @@id([articleId, billId])
+  @@index([billId])
 }
 
 /// One bill an article names, and how it was recognised.

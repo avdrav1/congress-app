@@ -5,6 +5,7 @@
 import { cacheLife } from "next/cache";
 import { db } from "./db";
 import { parseWeek } from "./digest";
+import { PASSING_BELOW } from "./news";
 import { plainSummariesOn } from "./queries";
 import { loadStateDigest } from "./state-digest";
 import { seatCovers } from "./state-facts";
@@ -280,4 +281,30 @@ export async function getStateBillTopic(billId: string): Promise<string | null> 
   "use cache";
   cacheLife("hours");
   return (await db.stateBillTopic.findUnique({ where: { billId }, select: { topic: true } }))?.topic ?? null;
+}
+
+/** How many articles a state bill's page lists. */
+const STATE_NEWS_SHOWN = 8;
+
+/**
+ * Articles about a state bill from the outlets that cover its state, the ones
+ * that name it most prominently first and the newest first among equals, with
+ * how many there are in all. Passing mentions are left out, as for Congress.
+ */
+export async function getStateBillNews(billId: string) {
+  "use cache";
+  cacheLife("hours");
+  const [articles, total] = await Promise.all([
+    db.$queryRaw<{ url: string; headline: string; outlet: string; publishedAt: Date; by: string; matched: string; place: string }[]>`
+      select * from (
+        select distinct on (lower(a.headline)) a.id, a.url, a.headline, a.outlet, a."publishedAt", m.by, m.matched, m.place, m.weight
+          from "StateNewsMention" m join "NewsArticle" a on a.id = m."articleId"
+         where m."billId" = ${billId} and m.weight >= ${PASSING_BELOW}
+         order by lower(a.headline), a."publishedAt", a.id
+      ) listed
+      order by weight desc, "publishedAt" desc, id
+      limit ${STATE_NEWS_SHOWN}`,
+    db.stateNewsMention.count({ where: { billId, weight: { gte: PASSING_BELOW } } }),
+  ]);
+  return { articles, total };
 }

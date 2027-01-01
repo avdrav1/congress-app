@@ -8,8 +8,9 @@ import { Steps, type Step } from "@/components/steps";
 import { formatDay, stateName } from "@/lib/format";
 import { readStateDistricts } from "@/lib/location";
 import { chamberName, furthestStep, legislatorPath } from "@/lib/state-facts";
+import { stateOutlets } from "@/lib/state-news";
 import { stateTopic } from "@/lib/state-topics";
-import { getStateBill, getStateBillTopic, getStatePlainSummary, getStatePositionsOnBill, getYourStateLegislators } from "@/lib/state-queries";
+import { getStateBill, getStateBillNews, getStateBillTopic, getStatePlainSummary, getStatePositionsOnBill, getYourStateLegislators } from "@/lib/state-queries";
 
 const validId = (id: string) => /^[a-z]{2}-[a-z0-9_]{1,60}-[a-z0-9-]{1,60}$/.test(id);
 const load = (id: string) => (validId(id) ? getStateBill(id) : null);
@@ -173,6 +174,10 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
         </section>
       )}
 
+      <Suspense fallback={null}>
+        <InTheNews billId={bill.id} state={bill.state} />
+      </Suspense>
+
       <section className="section section--wide">
         <div className="container opens split">
           <div className="split__main">
@@ -231,5 +236,47 @@ async function YourLegislators({ billId, state, names }: { billId: string; state
       <h3 className="side-head">How your state legislators voted</h3>
       <StateVotesTable votes={votes} columns={yours.legislators.map((l) => ({ id: l.id, label: l.name }))} chamberNames={names} hideMeasure />
     </>
+  );
+}
+
+/** Articles from the state's own press that name the bill. Nothing is shown when there are none. */
+async function InTheNews({ billId, state }: { billId: string; state: string }) {
+  const news = await getStateBillNews(billId);
+  if (news.total === 0) return null;
+  const outlets = stateOutlets(state);
+  return (
+    <section className="section">
+      <div className="container opens">
+        <div className="head">
+          <h2>In the news</h2>
+          <p className="lead">
+            {news.total === 1 ? "One article names" : `${news.total.toLocaleString("en-US")} articles name`} this bill prominently, found by a program in
+            the {outlets.length === 1 ? "feed" : "feeds"} of {outlets.join(" and ")}. Suffragia did not write them and has not checked them.
+          </p>
+        </div>
+        <ul className="rows">
+          {news.articles.map((a) => (
+            <li key={a.url}>
+              <span className="rows__title">
+                <a href={a.url} rel="noopener">
+                  {a.headline}
+                </a>
+              </span>
+              <span className="rows__fact label">{a.outlet}</span>
+              <time className="rows__when meta" dateTime={a.publishedAt.toISOString()}>
+                {formatDay(a.publishedAt)}
+              </time>
+            </li>
+          ))}
+        </ul>
+        <p className="source meta">
+          {news.total > news.articles.length ? `The ${news.articles.length} that name it most prominently, the newest first. ` : ""}
+          An article is listed when its headline or summary gives this bill&rsquo;s number, or its text does so early or more than once (here:{" "}
+          {[...new Set(news.articles.map((a) => a.matched))].slice(0, 4).join(", ")}). Bill numbers start again each session, and the bill meant
+          is taken to be the one of that number moving when the article was published. No person reads the article to check, so one may be
+          listed that is about another bill.
+        </p>
+      </div>
+    </section>
   );
 }

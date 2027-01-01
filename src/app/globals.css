@@ -114,6 +114,7 @@ td.cast { width: 9rem; }
 .rows__title { grid-column: 1 / span 7; font-family: var(--font-display); font-weight: 800; font-variation-settings: "wdth" 75, "opsz" 96; font-size: var(--text-title); line-height: 1.15; letter-spacing: var(--tracking-display); color: var(--color-ink); }
 .rows__title a { text-decoration: none; }
 .rows__title a:hover { text-decoration: underline; text-decoration-color: var(--color-accent); }
+.rows__gist a, .rows__gist a:hover { text-decoration: underline; text-decoration-color: var(--color-rule-2); text-underline-offset: 0.2em; }
 .rows__fact { grid-column: 8 / span 3; }
 .rows__when { grid-column: 11 / span 2; text-align: right; }
 

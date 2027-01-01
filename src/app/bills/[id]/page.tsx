@@ -8,7 +8,7 @@ import { VotesTable } from "@/components/votes-table";
 import { STAGES } from "@/lib/funnel";
 import { billLabel, castLabel, formatDay, formatMoment, ordinal, roleLabel, sanitizeSummary } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
-import { OUTLETS } from "@/lib/news";
+import { READ_OUTLETS } from "@/lib/state-news";
 import { countBillSaid, getBill, getBillLobbying, getBillNews, getDistrictMembers, getLawsSharingWording, getPlainSummary, getPositionsOnBill } from "@/lib/queries";
 
 const validId = (id: string) => /^\d{1,3}-[a-z]{1,7}-\d{1,5}$/.test(id);
@@ -272,7 +272,7 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
               <h2>In the news</h2>
               <p className="lead">
                 {news.total === 1 ? "One article names" : `${news.total.toLocaleString("en-US")} articles name`} this bill prominently, found by a program in
-                the feeds of {OUTLETS.length} outlets. Suffragia did not write them and has not checked them.
+                the feeds of {READ_OUTLETS.length} outlets. Suffragia did not write them and has not checked them.
               </p>
             </div>
             <ul className="rows">
