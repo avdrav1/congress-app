@@ -3,6 +3,7 @@
  * only changes when ingestion runs.
  */
 import { cacheLife } from "next/cache";
+import { PASSING_BELOW } from "./news";
 import { congressRange, congressStartYear, currentCongress } from "./congress";
 import { db } from "./db";
 import { addDays, latestWeek, loadDigest, movedBills, parseWeek, weekKey } from "./digest";
@@ -655,6 +656,34 @@ export async function getBillLobbying(billId: string) {
       from "LobbyingBill" lb join "LobbyingFiling" f on f.id = lb."filingId"
      where lb."billId" = ${billId} group by 1 order by 2 desc, 1 limit 200`;
   return { clients: rows.slice(0, 12), clientCount: rows.length, reports: rows.reduce((n, r) => n + r.reports, 0) };
+}
+
+/** How many articles a bill page lists. */
+const NEWS_SHOWN = 8;
+
+/**
+ * Articles about a bill: those that name it most prominently first (in the
+ * headline, then the summary, then early and often in the text), the newest
+ * first among equals, with how many there are in all. An article that only
+ * mentions the bill in passing is left out.
+ */
+export async function getBillNews(billId: string) {
+  "use cache";
+  cacheLife("hours");
+  const [articles, total] = await Promise.all([
+    // One outlet often reprints another's article under the same headline; the earliest printing is the one listed.
+    db.$queryRaw<{ url: string; headline: string; outlet: string; kind: string; publishedAt: Date; by: string; matched: string; place: string }[]>`
+      select * from (
+        select distinct on (lower(a.headline)) a.id, a.url, a.headline, a.outlet, a.kind, a."publishedAt", m.by, m.matched, m.place, m.weight
+          from "NewsMention" m join "NewsArticle" a on a.id = m."articleId"
+         where m."billId" = ${billId} and m.weight >= ${PASSING_BELOW}
+         order by lower(a.headline), a."publishedAt", a.id
+      ) listed
+      order by weight desc, "publishedAt" desc, id
+      limit ${NEWS_SHOWN}`,
+    db.newsMention.count({ where: { billId, weight: { gte: PASSING_BELOW } } }),
+  ]);
+  return { articles, total };
 }
 
 /**

@@ -104,6 +104,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 <li>
                   <a href="https://open.pluralpolicy.com/">State legislatures, Open States</a>
                 </li>
+                <li>News coverage: other outlets&rsquo; own articles, linked and marked on bill pages</li>
                 <li>Calls to offices: reported by visitors, and marked wherever shown</li>
               </ul>
             </div>

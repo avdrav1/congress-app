@@ -11,6 +11,10 @@ export interface ParsedBill {
   type: string;
   number: number;
   title: string;
+  /** Short titles of the whole bill at any stage, as printed ("Laken Riley Act"). Not those of a part of it. */
+  shortTitles: string[];
+  /** Names the Library of Congress records the bill as known by. */
+  popularTitles: string[];
   originChamber: ChamberName | null;
   introducedDate: Date | null;
   sponsorId: string | null;
@@ -173,12 +177,26 @@ export function parseBillStatus(xml: string): ParsedBill {
     });
   }
 
+  // A title can be printed at several stages; each is kept once. A short title of one part of a
+  // bill is left out, since an article naming the part is not about the whole bill.
+  const shortTitles = new Set<string>();
+  const popularTitles = new Set<string>();
+  for (const t of items<Node>(bill.titles)) {
+    const kind = text(t.titleType) ?? "";
+    const name = text(t.title);
+    if (!name) continue;
+    if (/^Popular Title/i.test(kind)) popularTitles.add(name);
+    else if (/^Short Title/i.test(kind) && !/portions? of this bill/i.test(kind)) shortTitles.add(name);
+  }
+
   return {
     id,
     congress,
     type,
     number,
     title: text(bill.title) ?? `${type.toUpperCase()} ${number}`,
+    shortTitles: [...shortTitles],
+    popularTitles: [...popularTitles],
     originChamber: chamber(text(bill.originChamber)),
     introducedDate: dateOnly(text(bill.introducedDate)),
     sponsorId: text(sponsor?.bioguideId),

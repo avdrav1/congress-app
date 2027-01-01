@@ -8,7 +8,8 @@ import { VotesTable } from "@/components/votes-table";
 import { STAGES } from "@/lib/funnel";
 import { billLabel, castLabel, formatDay, formatMoment, ordinal, roleLabel, sanitizeSummary } from "@/lib/format";
 import { readDistrict } from "@/lib/location";
-import { countBillSaid, getBill, getBillLobbying, getDistrictMembers, getLawsSharingWording, getPlainSummary, getPositionsOnBill } from "@/lib/queries";
+import { OUTLETS } from "@/lib/news";
+import { countBillSaid, getBill, getBillLobbying, getBillNews, getDistrictMembers, getLawsSharingWording, getPlainSummary, getPositionsOnBill } from "@/lib/queries";
 
 const validId = (id: string) => /^\d{1,3}-[a-z]{1,7}-\d{1,5}$/.test(id);
 
@@ -59,6 +60,7 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
   const sharing = bill._count.provisions ? [] : await getLawsSharingWording(bill.id);
   const lobbying = await getBillLobbying(bill.id);
   const speakers = await countBillSaid(bill.id);
+  const news = await getBillNews(bill.id);
   const crsNote = bill.summaryHtml && (
     <p className="meta">
       Summary by the Congressional Research Service, a nonpartisan office of the Library of Congress
@@ -258,6 +260,42 @@ async function Bill({ params }: { params: Promise<{ id: string }> }) {
             <p className="source meta">
               {lobbying.clientCount > lobbying.clients.length ? `The ${lobbying.clients.length} clients with the most reports. ` : ""}
               From reports filed at <a href="https://lda.gov/">lda.gov</a> whose text gives this bill&rsquo;s number.
+            </p>
+          </div>
+        </section>
+      )}
+
+      {news.total > 0 && (
+        <section className="section">
+          <div className="container opens">
+            <div className="head">
+              <h2>In the news</h2>
+              <p className="lead">
+                {news.total === 1 ? "One article names" : `${news.total.toLocaleString("en-US")} articles name`} this bill prominently, found by a program in
+                the feeds of {OUTLETS.length} outlets. Suffragia did not write them and has not checked them.
+              </p>
+            </div>
+            <ul className="rows">
+              {news.articles.map((a) => (
+                <li key={a.url}>
+                  <span className="rows__title">
+                    <a href={a.url} rel="noopener">
+                      {a.headline}
+                    </a>
+                  </span>
+                  <span className="rows__fact label">{a.outlet}</span>
+                  <time className="rows__when meta" dateTime={a.publishedAt.toISOString()}>
+                    {formatDay(a.publishedAt)}
+                  </time>
+                </li>
+              ))}
+            </ul>
+            <p className="source meta">
+              {news.total > news.articles.length ? `The ${news.articles.length} that name it most prominently, the newest first. ` : ""}
+              An article is listed when its headline or summary gives this bill&rsquo;s number or one of its names, or its text does so early or
+              more than once
+              {news.articles.length > 0 && <> (here: {[...new Set(news.articles.map((a) => a.matched))].slice(0, 4).join(", ")})</>}. The match is made
+              without a person reading the article, so one may be listed that means something else by the same name.
             </p>
           </div>
         </section>

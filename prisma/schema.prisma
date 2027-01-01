@@ -105,6 +105,10 @@ model Bill {
   type             String
   number           Int
   title            String
+  /// Short titles of the whole bill, as printed at any stage: "Laken Riley Act".
+  shortTitles      String[]  @default([])
+  /// Names the Library of Congress records the bill as known by.
+  popularTitles    String[]  @default([])
   originChamber    Chamber?
   introducedDate   DateTime? @db.Date
   sponsorId        String?
@@ -140,6 +144,7 @@ model Bill {
   regulations  RegulationLaw[]
   spending     LawSpending[]
   spendingRead LawSpendingRead?
+  news         NewsMention[]
 
   @@unique([congressNumber, type, number])
   @@index([sponsorId])
@@ -1054,4 +1059,42 @@ model EventCount {
   count Int      @default(0)
 
   @@id([day, name])
+}
+
+/// An article, or a piece of official analysis, that names a bill. Only the
+/// headline, the outlet, the date and the address are kept: never the text.
+/// An article that names no bill in the database is not kept at all.
+model NewsArticle {
+  id          Int      @id @default(autoincrement())
+  /// The article's address, without tracking parameters.
+  url         String   @unique
+  headline    String
+  /// The outlet's name as shown: "Roll Call". The list is in src/lib/news.ts.
+  outlet      String
+  /// "news" for reporting, "analysis" for an official body's own publication.
+  kind        String
+  publishedAt DateTime
+  fetchedAt   DateTime @default(now())
+  mentions    NewsMention[]
+
+  @@index([publishedAt])
+}
+
+/// One bill an article names, and how it was recognised.
+model NewsMention {
+  articleId Int
+  article   NewsArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  billId    String
+  bill      Bill        @relation(fields: [billId], references: [id], onDelete: Cascade)
+  /// "number" (H.R. 1), "name" (a short or popular title) or "nickname" (the hand-kept list).
+  by        String
+  /// The words it was recognised by, as the record has them: "H.R. 1", "Laken Riley Act".
+  matched   String
+  /// Where they were found: "headline", "summary" or "text".
+  place     String
+  /// How much the article is about the bill (see `weigh` in src/lib/news.ts). Below 10 it is a passing mention, and not listed.
+  weight    Int         @default(0)
+
+  @@id([articleId, billId])
+  @@index([billId])
 }

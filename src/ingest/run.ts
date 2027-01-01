@@ -4,7 +4,7 @@
  *   pnpm ingest <job> [--congress N] [--reparse] [--offline]
  *
  * Jobs: members, member-offices, committees, bills, bill-texts, omnibus, house-votes, senate-votes, zip-districts,
- * campaign-money, house-trades, floor-remarks, hearings, law-rules, law-spending, all, and all-bill-texts and lobbying, which take hours and are only run by name.
+ * campaign-money, house-trades, floor-remarks, hearings, news, law-rules, law-spending, all, and all-bill-texts and lobbying, which take hours and are only run by name.
  * `all` runs them in dependency order. The Congress defaults to the one
  * sitting today, so the same command keeps working after a new Congress starts.
  */
@@ -24,6 +24,7 @@ import { houseTradesJob } from "./jobs/house-trades";
 import { lobbyingJob } from "./jobs/lobbying";
 import { memberOfficesJob } from "./jobs/member-offices";
 import { membersJob } from "./jobs/members";
+import { newsJob } from "./jobs/news";
 import { omnibusJob } from "./jobs/omnibus";
 import type { Job, JobStats } from "./jobs/shared";
 import { houseVotesJob, relinkVotes, senateVotesJob } from "./jobs/votes";
@@ -45,6 +46,7 @@ const JOBS: Record<string, Job> = {
   lobbying: lobbyingJob,
   "floor-remarks": floorRemarksJob,
   hearings: hearingsJob,
+  news: newsJob,
   "law-rules": lawRulesJob,
   "law-spending": lawSpendingJob,
   state: stateJob,

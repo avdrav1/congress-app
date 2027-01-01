@@ -19,6 +19,8 @@ async function saveBill(db: Db, b: ParsedBill, hash: string, knownMembers: Set<s
     type: b.type,
     number: b.number,
     title: b.title,
+    shortTitles: b.shortTitles,
+    popularTitles: b.popularTitles,
     originChamber: b.originChamber,
     introducedDate: b.introducedDate,
     sponsorId: known(b.sponsorId),

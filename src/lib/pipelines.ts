@@ -32,6 +32,7 @@ export const DAILY: Pipeline[] = [
   { job: "house-trades", needs: ["members"], name: "House members' stock trades", feeds: "Trades on members' money pages" },
   { job: "floor-remarks", needs: ["members", "bills"], name: "Floor remarks", feeds: "What members said on the floor" },
   { job: "hearings", needs: ["members"], name: "Hearing transcripts", feeds: "Hearing pages and search" },
+  { job: "news", needs: ["bills"], name: "News coverage of bills", feeds: "In the news, on bill pages" },
   { job: "law-rules", needs: ["bills"], name: "Rules written under laws", feeds: "After laws pass" },
   { job: "law-spending", needs: ["bills"], name: "Spending under laws", feeds: "After laws pass" },
   { job: "bill-texts", needs: ["bills"], name: "Bill texts", feeds: "Plain-English summaries and the biggest laws" },
