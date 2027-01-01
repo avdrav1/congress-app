@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 
 type Item = { href: string; name: string };
 type Entry = Item | { name: string; items: Item[] };
@@ -45,10 +45,8 @@ const MENU: Entry[] = [
  */
 export function SiteMenu() {
   const nav = useRef<HTMLElement>(null);
-  const pathname = usePathname();
   const shut = (except?: Element | null) => nav.current?.querySelectorAll("details[open]").forEach((d) => d !== except && d.removeAttribute("open"));
 
-  useEffect(() => shut(), [pathname]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && shut();
     const onClick = (e: MouseEvent) => !nav.current?.contains(e.target as Node) && shut();
@@ -60,14 +58,13 @@ export function SiteMenu() {
     };
   }, []);
 
-  const here = (href: string) => href !== "#sources" && (pathname === href || pathname.startsWith(`${href}/`));
   const link = ({ href, name }: Item) =>
     href.startsWith("#") ? (
       <a href={href} onClick={() => shut()}>
         {name}
       </a>
     ) : (
-      <Link href={href} aria-current={here(href) ? "page" : undefined} onClick={() => shut()}>
+      <Link href={href} onClick={() => shut()}>
         {name}
       </Link>
     );
@@ -88,6 +85,26 @@ export function SiteMenu() {
           <span key={entry.href}>{link(entry)}</span>
         ),
       )}
+      {/* The address is not known when a page is prepared ahead of time, so what depends on it waits for the browser. */}
+      <Suspense fallback={null}>
+        <OnArrival nav={nav} />
+      </Suspense>
     </nav>
   );
+}
+
+/** On arriving at a page: shuts any open menu and marks the link of the page being read. Draws nothing. */
+function OnArrival({ nav }: { nav: React.RefObject<HTMLElement | null> }) {
+  const pathname = usePathname();
+  useEffect(() => {
+    const el = nav.current;
+    if (!el) return;
+    el.querySelectorAll("details[open]").forEach((d) => d.removeAttribute("open"));
+    el.querySelectorAll<HTMLAnchorElement>("a[href^='/']").forEach((a) => {
+      const href = a.getAttribute("href")!;
+      if (pathname === href || pathname.startsWith(`${href}/`)) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+  }, [pathname, nav]);
+  return null;
 }
