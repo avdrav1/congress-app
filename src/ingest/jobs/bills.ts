@@ -71,6 +71,15 @@ async function saveBill(db: Db, b: ParsedBill, hash: string, knownMembers: Set<s
 }
 
 /**
+ * A number the House leadership held back and never used ("Reserved for the Speaker.").
+ * Before the 118th Congress GovInfo left these files in an older layout, with
+ * <billNumber> and <billType>, that the parser rightly refuses: there is no bill to load.
+ */
+export function isReservedNumber(xml: string): boolean {
+  return /<billNumber>\d+<\/billNumber>/.test(xml) && /<title>Reserved for the [^<]+<\/title>/.test(xml);
+}
+
+/**
  * Bills, actions, cosponsors, committees, text versions and amendments, from
  * GovInfo's BILLSTATUS bulk data: one zip per bill type for the whole Congress.
  * Only bills whose XML changed since the last run are rewritten.
@@ -80,7 +89,7 @@ export const billsJob: Job = async (db, opts) => {
   const knownMembers = new Set((await db.member.findMany({ select: { bioguideId: true } })).map((m) => m.bioguideId));
   if (knownMembers.size === 0) throw new Error("No members in the database yet: run the members job first");
 
-  const stats = { seen: 0, written: 0, unchanged: 0, failed: 0, unknownMembers: 0, typesSkipped: 0 };
+  const stats = { seen: 0, written: 0, unchanged: 0, reserved: 0, failed: 0, unknownMembers: 0, typesSkipped: 0 };
   for (const type of BILL_TYPES) {
     const key = `${opts.congress}/BILLSTATUS-${opts.congress}-${type}.zip`;
     const url = `https://www.govinfo.gov/bulkdata/BILLSTATUS/${opts.congress}/${type}/BILLSTATUS-${opts.congress}-${type}.zip`;
@@ -120,6 +129,10 @@ export const billsJob: Job = async (db, opts) => {
         typeWritten++;
         if (typeWritten % 1000 === 0) opts.log(`bills: ${type} ${typeWritten} written...`);
       } catch (err) {
+        if (isReservedNumber(entry.data.toString("utf8"))) {
+          stats.reserved++;
+          continue;
+        }
         stats.failed++;
         opts.log(`bills: failed on ${entry.name}: ${err instanceof Error ? err.message : String(err)}`);
       }

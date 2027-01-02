@@ -49,7 +49,7 @@ export const FEEDS: Feed[] = [
   { outlet: "Stateline", url: "https://stateline.org/feed/", kind: "news", paged: true },
   { outlet: "States Newsroom", url: "https://www.newsfromthestates.com/rss.xml", kind: "news" },
   { outlet: "KFF Health News", url: "https://kffhealthnews.org/feed/", kind: "news", paged: true },
-  { outlet: "The 19th", url: "https://19thnews.org/feed/", kind: "news", paged: true },
+  // The 19th is not here: its site refuses the addresses of hosting companies, the server's among them.
   { outlet: "Inside Climate News", url: "https://insideclimatenews.org/feed/", kind: "news", paged: true },
   { outlet: "The Marshall Project", url: "https://www.themarshallproject.org/rss/recent.rss", kind: "news" },
   { outlet: "Chalkbeat", url: "https://www.chalkbeat.org/arc/outboundfeeds/rss/", kind: "news" },
